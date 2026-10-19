@@ -1,0 +1,143 @@
+{
+  "_help": "Week 6 MNF: Washington Commanders @ San Francisco 49ers, Mon Oct 19 2026, 8:15 PM ET, Levi's Stadium. Stats = ESPN through Week 5 (5 games each). Priors for QBs = 2024-25 career rates. v2 (Oct 19, 2 AM CT): Polymarket prices from the Oct 18-19 snapshot in HANDOFF.md, Daniels scrambles, WAS defense injury bump, Evans/Diggs as questionable scenarios. Recheck inactives (~90 min before kickoff) and set p_play to 1 or 0.",
+
+  "game": {
+    "home_field": 0.03,
+    "fg_range_bonus": 0,
+    "weather": {
+      "_help": "Forecast: 64F falling to 58F, WNW 11 mph with gusts to ~21 mph early, 0% rain. Below the 15+ mph threshold, so only a small haircut.",
+      "ypa_mult": 0.99,
+      "comp_add": 0.0,
+      "fg_dist_penalty": 1,
+      "fumble_mult": 1.0
+    },
+    "regression_k": 150,
+    "regression_k_rush": 100,
+    "regression_k_int": 400,
+    "_regression_help": "INT rates get 400 pseudo-attempts of regression (other passing stats 150) because interceptions are mostly noise.",
+    "ml_ties": "half",
+    "_ml_ties_help": "Polymarket is assumed to settle a tie at $0.50 (UNVERIFIED - check the market rules). Use \"push\" for sportsbooks.",
+    "market_weight": 0.7
+  },
+
+  "home": {
+    "name": "49ers",
+    "kicker_shift": -0.1,
+    "_kicker_help": "FG 5/8 (2/5 from 50+) in 2026 - tiny sample, so only a small negative.",
+    "offense": {
+      "qb": "Brock Purdy",
+      "comp":      {"value": 0.690,  "n": 142, "prior": 0.673},
+      "ypa":       {"value": 8.42,   "n": 142, "prior": 8.16},
+      "sack_rate": {"value": 0.0207, "n": 145, "prior": 0.0538},
+      "int_rate":  {"value": 0.0141, "n": 142, "prior": 0.0298},
+      "ypc_rush":  {"value": 4.28,   "n": 102, "_help": "McCaffrey + Black + James only (QB and Deebo carries excluded)"},
+      "pass_rate": 0.53,
+      "fumble_rate_run": 0.006,
+      "pace": 1.06,
+      "_pace_help": "SF runs 56.8 plays/game vs league ~62; partly game script, so only 1.06 not 1.10",
+      "adjust": {}
+    },
+    "defense": {
+      "comp_allowed": {"value": 0.644,  "n": 174},
+      "ypa_allowed":  {"value": 6.06,   "n": 174},
+      "sack_rate":    {"value": 0.0594, "n": 185},
+      "int_rate":     {"value": 0.0172, "n": 174},
+      "ypc_allowed":  {"value": 3.67,   "n": 133},
+      "adjust": {"ypa_allowed": 0.10, "ypc_allowed": 0.10},
+      "_adjust_help": "Bosa (out) only played 2 of 5 games so it is mostly baked in. Greenlaw (suspended, played all 5), Sigle and Wallow (out) are new losses: small bump."
+    },
+    "receivers": [
+      {"name": "Mike Evans",         "targets": 34, "catch_rate": 0.706, "ypr": 13.6},
+      {"name": "George Kittle",      "targets": 28, "catch_rate": 0.750, "ypr": 12.8},
+      {"name": "Christian McCaffrey","targets": 25, "catch_rate": 0.760, "ypr": 7.2},
+      {"name": "49ers depth",        "targets": 30, "catch_rate": 0.620, "ypr": 12.0}
+    ],
+    "_receivers_help": "Deebo Samuel (OUT, 20 tgts) and Kirk removed (Kirk: calf, questionable; no 2026 line to add). 'depth' = Robinson, Watkins, Cowing, Cooks, Hodge, Farrell, Juszczyk, Black; raw 18/30 for 259 yds shrunk because of 2-catch samples. One Oct 15 report says Robinson is on IR; his few targets are left in the pool. Evans is handled in availability below.",
+    "rushers": [
+      {"name": "Christian McCaffrey", "share": 0.50, "ypc_mult": 1.05},
+      {"name": "Kaelon Black",        "share": 0.29, "ypc_mult": 0.92},
+      {"name": "Jordan James",        "share": 0.04, "ypc_mult": 0.90},
+      {"name": "Brock Purdy",         "share": 0.17, "ypc_mult": 1.15}
+    ],
+    "_rushers_help": "QB is listed by name (not \"QB\") so ypc_mult applies; the engine hard-codes 2.5 ypc for a rusher named QB, which would undersell both QBs."
+  },
+
+  "away": {
+    "name": "Commanders",
+    "kicker_shift": 0.0,
+    "_kicker_help": "FG 9/11 (2/4 from 50+).",
+    "offense": {
+      "qb": "Jayden Daniels",
+      "comp":      {"value": 0.605,  "n": 76, "prior": 0.666},
+      "ypa":       {"value": 6.04,   "n": 76, "prior": 7.23},
+      "sack_rate": {"value": 0.0732, "n": 82, "prior": 0.0887},
+      "int_rate":  {"value": 0.0,    "n": 76, "prior": 0.018},
+      "ypc_rush":  {"value": 3.82,   "n": 50, "_help": "White + Allen + Ekeler + Reynolds only (Croskey-Merritt out, QBs excluded)"},
+      "pass_rate": 0.55,
+      "fumble_rate_run": 0.006,
+      "pace": 0.98,
+      "scramble_rate": 0.08,
+      "scramble_ypc": 7.0,
+      "_scramble_help": "Daniels runs 7-8 times a game at ~6.0 ypc (2024-26). Scrambles on 8% of non-sack dropbacks plus a 0.20 designed-run share gives ~7.2 carries / ~41 yds against SF's run defense (was 4.8 / 24).",
+      "adjust": {}
+    },
+    "defense": {
+      "comp_allowed": {"value": 0.653,  "n": 190},
+      "ypa_allowed":  {"value": 7.07,   "n": 190},
+      "sack_rate":    {"value": 0.0451, "n": 199},
+      "int_rate":     {"value": 0.0158, "n": 190},
+      "ypc_allowed":  {"value": 3.91,   "n": 122},
+      "adjust": {"ypa_allowed": 0.10, "ypc_allowed": 0.10},
+      "_adjust_help": "Omenihu and Jean-Baptiste out; safeties Butler/Owens/Cross questionable. Same size bump as the SF defense."
+    },
+    "receivers": [
+      {"name": "Terry McLaurin",   "targets": 26, "catch_rate": 0.538, "ypr": 14.5},
+      {"name": "Stefon Diggs",     "targets": 31, "catch_rate": 0.581, "ypr": 9.4},
+      {"name": "Antonio Williams", "targets": 22, "catch_rate": 0.682, "ypr": 10.3},
+      {"name": "Dyami Brown",      "targets": 15, "catch_rate": 0.533, "ypr": 11.0},
+      {"name": "Treylon Burks",    "targets": 11, "catch_rate": 0.455, "ypr": 17.2},
+      {"name": "Chig Okonkwo",     "targets": 13, "catch_rate": 0.615, "ypr": 10.1},
+      {"name": "Rachaad White",    "targets": 10, "catch_rate": 0.850, "ypr": 5.3},
+      {"name": "Commanders depth", "targets": 17, "catch_rate": 0.700, "ypr": 9.1}
+    ],
+    "_receivers_help": "Team stats across Daniels/Mariota/Kaliakmanis. Croskey-Merritt (out) removed. Diggs is handled in availability below; McLaurin has no designation after limited practice. White's raw 10/10 shrunk to 0.85.",
+    "rushers": [
+      {"name": "Rachaad White",  "share": 0.39,  "ypc_mult": 1.0},
+      {"name": "Austin Ekeler",  "share": 0.246, "ypc_mult": 1.0},
+      {"name": "Kaytron Allen",  "share": 0.164, "ypc_mult": 0.9},
+      {"name": "Jayden Daniels", "share": 0.20,  "ypc_mult": 1.40}
+    ],
+    "_rushers_help": "Croskey-Merritt (out, 67 carries) workload moved to White/Ekeler/Allen. Daniels' designed-run share is 0.20; his scrambles come from scramble_rate above."
+  },
+
+  "availability": [
+    {
+      "player": "Mike Evans",
+      "p_play": 0.35,
+      "_help": "Questionable (ribs + Achilles), no practice all week. 0.35 is a guess - set 1 or 0 once inactives post. If out: his targets are shared out, and SF's passing loses 0.3 yds/att (receivers' yds per target drop 8.15 -> 7.57 without him, about 7%; half of that is charged to the passing game).",
+      "if_out": {"home": {"drop_receivers": ["Mike Evans"], "offense": {"adjust": {"ypa": -0.3}}}}
+    },
+    {
+      "player": "Stefon Diggs",
+      "p_play": 0.6,
+      "_help": "Questionable (hamstring): DNP Thu, limited Fri. 0.6 is a guess. No efficiency penalty if out: his 5.5 yds per target is below the team's ~6.4.",
+      "if_out": {"away": {"drop_receivers": ["Stefon Diggs"]}}
+    }
+  ],
+
+  "legs": [
+    {"label": "49ers ML",        "type": "moneyline", "team": "home", "market": 0.79,  "_src": "Polymarket Oct 18-19"},
+    {"label": "Commanders ML",   "type": "moneyline", "team": "away", "market": 0.22,  "_src": "Polymarket Oct 18-19"},
+    {"label": "49ers -7.5",      "type": "spread",    "team": "home", "line": -7.5, "market": 0.50, "_src": "Polymarket Oct 18-19"},
+    {"label": "Commanders +7.5", "type": "spread",    "team": "away", "line": 7.5,  "market": 0.51, "_src": "Polymarket Oct 18-19"},
+    {"label": "Over 52.5",       "type": "total",     "side": "over",  "line": 52.5, "market": 0.49, "_src": "Polymarket Oct 18-19"},
+    {"label": "Under 52.5",      "type": "total",     "side": "under", "line": 52.5, "market": 0.52, "_src": "Polymarket Oct 18-19"},
+    {"label": "Over 50.5",       "type": "total",     "side": "over",  "line": 50.5, "market": 0.512, "_src": "FanDuel break-even, Oct 18"},
+    {"label": "Under 50.5",      "type": "total",     "side": "under", "line": 50.5, "market": 0.535, "_src": "FanDuel break-even, Oct 18"}
+  ],
+
+  "combos": [
+    {"label": "49ers -7.5 + Under 52.5", "legs": ["49ers -7.5", "Under 52.5"], "payout": null},
+    {"label": "49ers -7.5 + Under 50.5", "legs": ["49ers -7.5", "Under 50.5"], "payout": null}
+  ]
+}
