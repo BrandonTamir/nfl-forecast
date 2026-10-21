@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-CLAUDENFLdraft3.py - a play-by-play Monte Carlo model for any NFL matchup.
+CLAUDENFLdraft4.py - a play-by-play Monte Carlo model for any NFL matchup.
 
-    python CLAUDENFLdraft3.py matchup.json                        # simulate and price every leg/combo
-    python CLAUDENFLdraft3.py matchup.json --sims 50000           # more simulations = less noise
-    python CLAUDENFLdraft3.py matchup.json --save preds.json      # save the numbers BEFORE kickoff
-    python CLAUDENFLdraft3.py matchup.json --market-weight 0.7    # how much the blend trusts the market
-    python CLAUDENFLdraft3.py --grade preds.json --result result.json   # settle a game into ledger.csv
-    python CLAUDENFLdraft3.py --summary                           # how the model is doing so far
-    python CLAUDENFLdraft3.py --calibrate                         # sanity-check the engine (avg vs avg)
+    python CLAUDENFLdraft4.py matchup.json                        # simulate and price every leg/combo
+    python CLAUDENFLdraft4.py matchup.json --sims 50000           # more simulations = less noise
+    python CLAUDENFLdraft4.py matchup.json --save preds.json      # save the numbers BEFORE kickoff
+    python CLAUDENFLdraft4.py matchup.json --market-weight 0.7    # how much the blend trusts the market
+    python CLAUDENFLdraft4.py --grade preds.json --result result.json   # settle a game into ledger.csv
+    python CLAUDENFLdraft4.py --summary                           # how the model is doing so far
+    python CLAUDENFLdraft4.py --calibrate                         # sanity-check the engine (avg vs avg)
 
 Everything team-specific lives in the JSON matchup file (see matchup_template.json
 and README.md). The engine itself knows nothing about any team.
@@ -47,6 +47,21 @@ New optional JSON keys in draft 3 (old matchup files still work unchanged)
   game.min_ev            EV a leg needs to be flagged as a bet (default 0.02 = 2%)
   game.playoff           true -> overtime keeps going until someone wins
   rushers "QB" entry     "ypc": average gain on designed QB runs (default 2.5)
+
+New optional JSON keys in draft 4 (draft 3 matchup files still work, with identical results)
+  offense.third_down          3rd-down conversion rate, e.g. {"value": 0.455, "n": 88}
+  defense.third_down_allowed  3rd-down conversion rate allowed, e.g. {"value": 0.258, "n": 62}
+  league.third_down           league 3rd-down conversion rate (default 0.393)
+  game.regression_k_3rd       pseudo-attempts these are regressed with (default 250: they are noisy)
+      The regressed rates are combined (log5) into a matchup target. On 3rd and 4th down,
+      completions, reaching the sticks and short runs are nudged toward that target.
+      This is how possession dominance (long drives, quick opponent punts, so a lopsided
+      share of the game's plays) gets into the engine; tempo stays in "pace".
+  game.ml_ties "half"         now also used when grading: a tied moneyline pays half
+      (Polymarket settles a tie at $0.50), recorded in the ledger as "half".
+  Availability entries can be defenders or kickers too: leave out drop_receivers /
+      drop_rushers and patch "defense" / "kicker_shift" instead.
+  The report and --save now include plays and 3rd-down conversion per team.
 """
 import argparse, copy, csv, datetime, itertools, json, math, os, random, sys
 from collections import defaultdict
@@ -55,7 +70,10 @@ import numpy as np
 
 # ---------------------------------------------------------------- constants
 LEAGUE = dict(comp=0.655, ypa=7.0, sack=0.068, intr=0.022, ypc_rush=4.3,
-              pass_rate=0.57, fum_run=0.006)
+              pass_rate=0.57, fum_run=0.006, third_down=0.393)
+THIRD_SCALE = 1.6           # 3rd-down nudge strength. Calibrated (avg vs avg, 20k sims): with it, a
+                            # matchup target of 47% / 33% moves the realized 3rd-down rate by the
+                            # same log-odds as the target's distance from LEAGUE['third_down']
 KICKOFF_START = 32          # avg start after kickoff (2025+ kickoff rules)
 PEN_DEF, PEN_OFF = 0.075, 0.035   # per-snap accepted penalty rates
 STICKS = 0.55               # share of 3rd/4th-down completions thrown to the sticks
@@ -238,6 +256,16 @@ def build_offense(team, opp, game, is_home, lg):
     M['qb'] = o['qb']
     M['kick'] = team.get('kicker_shift', 0.0)
     M['name'] = team['name']
+    # 3rd down / possession (draft 4). With neither rate given, nothing changes.
+    lg3, k3 = lg['third_down'], game.get('regression_k_3rd', 250)
+    o3, d3 = o.get('third_down'), d.get('third_down_allowed')
+    if o3 is None and d3 is None:
+        M['third'], M['dz3'] = lg3, 0.0
+    else:
+        o3 = lg3 if o3 is None else val(o3, lg3, k3)
+        d3 = lg3 if d3 is None else val(d3, lg3, k3)
+        M['third'] = log5(o3, d3, lg3)
+        M['dz3'] = THIRD_SCALE * (math.log(odds(M['third'])) - math.log(odds(lg3)))
     return M
 
 def apply_form(T, z, sd):
@@ -393,6 +421,8 @@ def drive(rng, M, off, yl, clock, half_end, score, st, game, tos, ot=False):
         st[f'{off}|plays'] += 1
         play_time, stopped = 6, False
         between = 16 if hurry else RUN_BETWEEN   # time from the whistle to the next snap
+        dz3 = T['dz3'] if down >= 3 else 0.0     # 3rd/4th-down nudge toward the matchup's conversion rate
+        sticks = shift(STICKS, dz3) if dz3 else STICKS
         # ---- dropback
         if rng.random() < p:
             if rng.random() < T['sack']:
@@ -404,7 +434,7 @@ def drive(rng, M, off, yl, clock, half_end, score, st, game, tos, ot=False):
                     return dfn, 100 - yl, clock
             elif T['scramble'] > 0 and rng.random() < T['scramble']:   # QB scramble
                 g = run_gain(rng, T['scr_mean'])
-                if down >= 3 and rng.random() < STICKS: g = max(g, togo)   # same as completions
+                if down >= 3 and rng.random() < sticks: g = max(g, togo)   # same as completions
                 g = min(g, 100 - yl); yl += g; gain = g
                 st[f'{qb}|rush_att'] += 1; st[f'{qb}|rush_yds'] += g; st[f'{qb}|scrambles'] += 1
                 st[f'{off}|yds'] += g
@@ -425,9 +455,9 @@ def drive(rng, M, off, yl, clock, half_end, score, st, game, tos, ot=False):
                     return dfn, max(1, newy), clock
                 name, _, c, ym = pick(rng, T['rx'], [x[1] for x in T['rx']])
                 st[f'{name}|targets'] += 1
-                if rng.random() < c:
+                if rng.random() < (shift(c, 0.5 * dz3) if dz3 else c):
                     g = pass_gain(rng, ym)
-                    if down >= 3 and rng.random() < STICKS: g = max(g, togo)
+                    if down >= 3 and rng.random() < sticks: g = max(g, togo)
                     g = min(g, 100 - yl); yl += g; gain = g
                     st[f'{name}|rec'] += 1; st[f'{name}|rec_yds'] += g
                     st[f'{name}|long_rec'] = max(st[f'{name}|long_rec'], g)
@@ -445,7 +475,12 @@ def drive(rng, M, off, yl, clock, half_end, score, st, game, tos, ot=False):
             carrier = qb if name == 'QB' else name
             mean = T['ypc'] * ym if name != 'QB' else T['qb_run']
             if name == 'QB' and togo <= 1 and down >= 3: mean = 1.5
-            g = min(run_gain(rng, mean), 100 - yl); yl += g; gain = g
+            g = min(run_gain(rng, mean), 100 - yl)
+            if dz3:                                   # same 3rd/4th-down nudge for runs
+                r = sticks - STICKS
+                if r > 0 and g < togo and rng.random() < r / (1 - STICKS): g = min(togo, 100 - yl)
+                elif r < 0 and togo <= g < 100 - yl and rng.random() < -r / STICKS: g = togo - 1
+            yl += g; gain = g
             st[f'{carrier}|rush_att'] += 1; st[f'{carrier}|rush_yds'] += g; st[f'{off}|yds'] += g
             if hurry and rng.random() < OOB_RUN: stopped = True
             if rng.random() < T['fum_run']:
@@ -646,6 +681,11 @@ def report(cfg, games, ctx, market_weight):
     print(f"  Margin ({h})     mean {np.mean(hp - ap):+.1f}, SD {np.std(hp - ap):.1f}")
     print(f"  Yards            {h} {summary['home_yds']:.0f} - {a} {summary['away_yds']:.0f}   "
           f"turnovers {summary['home_turnovers']:.2f} - {summary['away_turnovers']:.2f}")
+    pl = {s: arr(games, f'{s}|plays').mean() for s in ('home', 'away')}
+    c3 = {s: arr(games, f'{s}|3rd_conv').sum() / max(1, arr(games, f'{s}|3rd_att').sum()) for s in ('home', 'away')}
+    summary.update(home_plays=pl['home'], away_plays=pl['away'], home_3rd=c3['home'], away_3rd=c3['away'])
+    print(f"  Plays, 3rd down  {h} {pl['home']:.1f} plays, {c3['home']:.1%} on 3rd   "
+          f"{a} {pl['away']:.1f} plays, {c3['away']:.1%} on 3rd")
 
     # ---- availability splits
     splits = []
@@ -782,7 +822,7 @@ def settle(leg, res, ml_ties):
         mine, theirs = pts(leg['team']), pts(other(leg['team']))
         if mine is None or (theirs is None and t != 'team_total'): return None
     if t == 'moneyline':
-        if mine == theirs: return 'loss' if ml_ties == 'lose' else 'push'
+        if mine == theirs: return {'lose': 'loss', 'half': 'half'}.get(ml_ties, 'push')
         return 'win' if mine > theirs else 'loss'
     if t == 'spread': return over_under(mine - theirs + leg['line'], 0, 'over')
     if t == 'team_total': return over_under(mine, leg['line'], leg['side'])
@@ -836,7 +876,8 @@ def grade(preds_path, result_path, ledger_path):
         if out is None:
             print(f"   {r['label']:36s} (no result data - add it to the result file to grade this leg)"); continue
         profit = None
-        if r.get('price'): profit = {'win': 1 / r['price'] - 1, 'loss': -1.0}.get(out, 0.0)
+        if r.get('price'): profit = {'win': 1 / r['price'] - 1, 'loss': -1.0,
+                                     'half': 0.5 / r['price'] - 1}.get(out, 0.0)
         f = lambda x: '     -' if x is None else f"{x:6.1%}"
         print(f"   {r['label']:36s} {out:6s} {f(r.get('model'))} {f(r.get('blend'))} "
               f"{'      -' if r.get('ev') is None else format(r['ev'], '+7.1%')}{'  (bet)' if r.get('bet') else ''}")
@@ -877,13 +918,13 @@ def summary(ledger_path):
         print(f"  Brier score on {len(priced)} two-sided legs (lower = better): model {b['model']:.4f}   "
               f"no-vig market {b['no_vig']:.4f}   blend {b['blend']:.4f}")
         print(f"    -> {verdict}")
-    bets = [r for r in rows if r['bet'] == '1' and r['outcome'] in ('win', 'loss', 'push', 'void')]
+    bets = [r for r in rows if r['bet'] == '1' and r['outcome'] in ('win', 'loss', 'push', 'void', 'half')]
     if bets:
         wn = sum(r['outcome'] == 'win' for r in bets); ls = sum(r['outcome'] == 'loss' for r in bets)
         pu = len(bets) - wn - ls; units = sum(fl(r['profit']) or 0 for r in bets)
         print(f"  Flagged bets: {wn}-{ls}-{pu}, {units:+.2f} units at 1 unit each, "
               f"ROI {units / max(1, wn + ls):+.1%}")
-    allp = [fl(r['profit']) for r in rows if fl(r['profit']) is not None and r['outcome'] in ('win', 'loss', 'push')]
+    allp = [fl(r['profit']) for r in rows if fl(r['profit']) is not None and r['outcome'] in ('win', 'loss', 'push', 'half')]
     if allp:
         print(f"  Betting every priced leg: {sum(allp):+.2f} units over {len(allp)} (expect about minus the vig)")
     if len(dec) < 150:
