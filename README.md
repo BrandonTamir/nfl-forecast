@@ -1,60 +1,62 @@
-# NFL Matchup Simulator
+# NFL model v2.2
 
-A play-by-play Monte Carlo model for any NFL game. You describe the two teams in a JSON file, and it simulates the game tens of thousands of times. It reports win probability, the score and total, player projections, and the model's probability for every bet ("leg") and parlay you list, alongside the market price.
+    pip install pandas numpy pyarrow scikit-learn scipy lightgbm numba
+    python run_week.py
 
-## Setup (Windows PowerShell or WSL)
+numba is optional. It makes the simulator about 30 times faster.
+The first run downloads about 300 MB of free public data. After that it only refreshes this season.
+It picks the next unplayed week and writes:
 
-```
-pip install numpy
-python nfl_sim.py --calibrate              # sanity check: two average teams should score ~21-22 each
-python nfl_sim.py matchup_template.json    # runs the blank template
-```
+- `out/board.html`: the board, with the combo builder
+- `matchups/NYG_at_DET.json` and so on: one file per game for the simulator
+- `out/*_games.csv` and `out/*_players.csv`: every number
 
-## Workflow for a new game
+## Pricing bets (this is your draft 4, upgraded)
 
-1. **Copy** `matchup_template.json` and give it a name, for example `chi_atl_wk7.json`.
-2. **Fill in the teams.** `home` is the home team. Use real team and player names; player names must match exactly in the legs.
-3. **Add the legs** you're considering, with the Polymarket price as a decimal (57% → `0.57`). A Polymarket "250+" means `"side": "over", "line": 249.5`.
-4. **Run it:** `python nfl_sim.py chi_atl_wk7.json --sims 30000`
-5. **Build the combo** in Polymarket and copy its payout (for example `2.34`) into `combos`. Run it again to see the break-even point and the model's expected value per $1.
+    python CLAUDENFLdraft5.py matchups/NYG_at_DET.json --sheet
+    python CLAUDENFLdraft5.py matchups/NYG_at_DET.json --combo "DET ML; Gibbs TD; Goff 250+ pass" --payout 4.2
+    python CLAUDENFLdraft5.py matchups/NYG_at_DET.json --save preds.json
+    python CLAUDENFLdraft5.py --grade preds.json --result result.json
+    python CLAUDENFLdraft5.py --summary
 
-## Where to get each number
+Legs, odds, combos, availability, --grade and the ledger work the way they did in draft 4, and your old matchup files still run.
+You no longer type in team stats. Add Polymarket legs to the matchup file if you want them priced and graded.
+Keep using --save and --grade: that ledger is the only way to find out whether the prop numbers beat the market.
 
-| Input | Where | How |
-|---|---|---|
-| QB `comp`, `ypa`, `int_rate`, `sack_rate` | ESPN team page → Stats → Passing | CMP/ATT, YDS/ATT, INT/ATT, SACK/(ATT+SACK). Set `n` = ATT. |
-| `ypc_rush` | ESPN → Rushing | Yards ÷ carries, counting only the backs who are playing. Set `n` = their carries. |
-| `pass_rate`, `pace` | TeamRankings or Sharp Football | Pass play %. For `pace`, use about 1.05–1.10 if the team is bottom-10 in plays per game. |
-| Defense `comp_allowed`, `ypa_allowed`, `sack_rate`, `int_rate`, `ypc_allowed` | TeamRankings or Pro-Football-Reference (opponent stats) | Same formulas, using opponent numbers. |
-| `receivers` | ESPN → Receiving | TGTS, REC/TGTS, YDS/REC. Remove injured players. |
-| `rushers` | ESPN → Rushing | Each player's share of the carries. Use `"QB"` for the quarterback. |
-| `kicker_shift` | Kicking stats | +0.3 for an elite kicker, −0.3 for a shaky one. |
-| `adjust` | Injury report | A star CB out is roughly `{"comp_allowed": 0.02, "ypa_allowed": 0.35}`. |
-| `game.weather` | Forecast | Use 0.95–0.97 `ypa_mult` and a 2–5 `fg_dist_penalty` for wind of 15+ mph or rain. |
-| `game.fg_range_bonus` | Stadium | About 3 in Denver. |
+## Before you trust a run
+Open `overrides.json` and fix late news for that week. The data files lag behind it.
 
-**Regression:** fill in `n` (the sample size) and the model pulls small samples toward league average. Leave `n` at 0 to use your number as-is. You can also set a `prior`, such as the QB's career completion %.
+    {"2026-17": {"qb": {"PIT": "Will Howard"}, "out": ["Player Name"], "in": [],
+      "wind": {"CHI": 18}, "lines": {"JAX": [7.5, 46.5, -393, 311]}}}
 
-## Leg types
+`lines` is keyed by home team: [home spread, total, home moneyline, away moneyline]. A positive spread means the home team is favored.
+`out` works for any position, so add linemen and defenders too once the inactives are posted (about 90 minutes before kickoff). `wind` is in mph, keyed by home team.
+In a matchup file, set a questionable player's `p_play` to 1 or 0 once you know. The starting value is how often such players really played from 2021 to 2026.
 
-| `type` | Fields | Example |
-|---|---|---|
-| `moneyline` | `team` (`home`/`away`), optional `"period": "1h"` | Home to win |
-| `spread` | `team`, `line` from that team's view (−2.5 favored, +6.5 underdog) | Away +6.5 |
-| `total` | `side` (`over`/`under`), `line` | Under 44.5 |
-| `team_total` | `team`, `side`, `line` | Away under 23.5 |
-| `player` | `player`, `stat`, `side`, `line` | QB over 224.5 `pass_yds` |
+## How it works
+| File | Job |
+|---|---|
+| build_games.py, ratings.py, extra.py | Team, quarterback and injury ratings from play-by-play |
+| players.py, players2.py, yards.py | Player averages, then the chance of clearing any number |
+| scores.py | Margin and total to a full grid of final scores |
+| matchups.py | Writes the matchup files |
+| engine5.py | Draft 4's play-by-play engine, rewritten for speed. With the new options off it gives the same results as draft 4 |
+| tune5.py | Adjusts the engine until its averages match the projections |
+| CLAUDENFLdraft5.py, combo_data.py | Pricing, combos, grading, and the data behind the combo builder |
+| season_test.py, make_calib.py, make_track.py, backtest.py | The tests, in that order |
+| run_week.py, make_board.py | The weekly run and the page |
 
-Player stats: `pass_att`, `cmp`, `pass_yds`, `pass_td`, `int`, `sacked`, `rush_att`, `rush_yds`, `rush_td`, `targets`, `rec`, `rec_yds`, `rec_td`, `long_rec`, `any_td`.
+## What the tests say
+- 2026 through the Dec 27 afternoon games: 161 of 236 winners. Draft 4 with its stats filled in automatically: 149. Sportsbook: 161.
+- 2025 and 2026 together (507 decided games): 339, draft 4 316, sportsbook 338.
+- Two-leg combos, 724 games from 2024 to 2026: the simulator said 23.0%, 23.7% hit, and multiplying the legs would have said 20.2%.
+- Draft 4's own projections add nothing on top of the sportsbook line, so only its simulator was kept.
 
-## Reading the output
+## A trap to avoid
+Never let the model see who ended up playing. A version that did looked much better in testing, and much of that gain was fake.
 
-- **edge** is the model's probability minus the market's. Small edges of 1–3% are noise.
-- **combo joint probability** comes from the same simulated games, so it accounts for legs that move together. Compare it to break-even (1 ÷ payout).
-
-## Limits
-
-- **Output quality depends on the inputs.** Early-season stats are noisy and injury adjustments are judgment calls.
-- **Not backtested.** It hasn't been checked against past results, so it isn't proven to beat the market. When it strongly disagrees with the market, check your inputs first.
-- **Not modeled:** special-teams and return touchdowns, two-point tries, coaching tendencies beyond pass rate and pace, and in-game injuries.
-- **Ties come out more often than in real games** (about 1–2% vs. about 0.3%). A tie counts as a loss on moneylines.
+## Known limits
+- It doesn't beat the closing line. Against the spread it is 104-126 this season. Treat gaps as things to look into, not as bets.
+- Over/unders are the weakest part. Don't use the model's total on its own.
+- Player and combo chances haven't been tested against real prices, because no free history of those exists.
+- Injuries count by how much a player usually plays, not by how good he is.

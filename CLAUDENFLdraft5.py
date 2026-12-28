@@ -1,72 +1,29 @@
 #!/usr/bin/env python3
 """
-CLAUDENFLdraft4.py - a play-by-play Monte Carlo model for any NFL matchup.
+CLAUDENFLdraft5.py - draft 4's play-by-play simulator, now fed by the tested projection model.
 
-    python CLAUDENFLdraft4.py matchup.json                        # simulate and price every leg/combo
-    python CLAUDENFLdraft4.py matchup.json --sims 50000           # more simulations = less noise
-    python CLAUDENFLdraft4.py matchup.json --save preds.json      # save the numbers BEFORE kickoff
-    python CLAUDENFLdraft4.py matchup.json --market-weight 0.7    # how much the blend trusts the market
-    python CLAUDENFLdraft4.py --grade preds.json --result result.json   # settle a game into ledger.csv
-    python CLAUDENFLdraft4.py --summary                           # how the model is doing so far
-    python CLAUDENFLdraft4.py --calibrate                         # sanity-check the engine (avg vs avg)
+    python run_week.py                                                  # makes matchups/*.json for the week
+    python CLAUDENFLdraft5.py matchups/NYG_at_DET.json                  # price every leg/combo in the file
+    python CLAUDENFLdraft5.py matchups/NYG_at_DET.json --sheet          # fair prices for every common prop
+    python CLAUDENFLdraft5.py matchups/NYG_at_DET.json --combo "DET ML; Gibbs TD; Goff 250+ pass" --payout 4.2
+    python CLAUDENFLdraft5.py matchups/NYG_at_DET.json --save preds.json     # save BEFORE kickoff
+    python CLAUDENFLdraft5.py --grade preds.json --result result.json        # settle into ledger.csv
+    python CLAUDENFLdraft5.py --summary
 
-Everything team-specific lives in the JSON matchup file (see matchup_template.json
-and README.md). The engine itself knows nothing about any team.
-
-How it works
-  1. Each unit's stats are regressed toward a prior (league average by default)
-     because early-season samples are small. Interception rates get much heavier
-     regression than other stats (game.regression_k_int) because they are mostly noise.
-  2. Offense and opposing defense are combined with a log5 / multiplicative
-     matchup adjustment relative to league average (LEAGUE, overridable with a
-     top-level "league" block in the JSON).
-  3. Home-field, weather and stadium (altitude) adjustments are applied.
-  4. Questionable players ("availability" in the JSON) each get a chance to play
-     and a patch that describes the team without them. Every simulated game draws
-     who plays, so the results mix the scenarios, and the report shows each split.
-  5. Every simulated game also draws each offense's "form" for the day (good day /
-     bad day, game.form_sd), so the spread of outcomes matches real NFL games
-     instead of every game being played by identical teams.
-  6. Games are simulated play by play: downs, distance, field position, clock,
-     timeouts, the two-minute warning, situational run/pass calls, sacks, QB
-     scrambles, interceptions, fumbles, penalties, 4th-down decisions, field goals
-     (including last-second kicks), punts, kneel-downs, 2-point tries, onside
-     kicks and overtime.
-  7. Every leg (moneyline, spread, totals, team totals, player props) is graded
-     on every simulated game, so parlay probabilities include correlation.
-     Market prices are de-vigged in pairs and blended with the model, and EV is
-     measured against the price you actually pay (vig included).
-  8. --save writes the predictions; after the game, --grade settles them against
-     the real box score into a running ledger (ledger.csv), and --summary shows
-     whether the model is beating the market.
-
-New optional JSON keys in draft 3 (old matchup files still work unchanged)
-  legs[].odds            American odds (-110, +145) instead of "market" (a probability)
-  game.form_sd           game-to-game swing in each offense's efficiency (default FORM_SD; 0 = off)
-  game.team_form_sd      whole-team good/bad day (default TEAM_SD; 0 = off)
-  game.min_ev            EV a leg needs to be flagged as a bet (default 0.02 = 2%)
-  game.playoff           true -> overtime keeps going until someone wins
-  rushers "QB" entry     "ypc": average gain on designed QB runs (default 2.5)
-
-New optional JSON keys in draft 4 (draft 3 matchup files still work, with identical results)
-  offense.third_down          3rd-down conversion rate, e.g. {"value": 0.455, "n": 88}
-  defense.third_down_allowed  3rd-down conversion rate allowed, e.g. {"value": 0.258, "n": 62}
-  league.third_down           league 3rd-down conversion rate (default 0.393)
-  game.regression_k_3rd       pseudo-attempts these are regressed with (default 250: they are noisy)
-      The regressed rates are combined (log5) into a matchup target. On 3rd and 4th down,
-      completions, reaching the sticks and short runs are nudged toward that target.
-      This is how possession dominance (long drives, quick opponent punts, so a lopsided
-      share of the game's plays) gets into the engine; tempo stays in "pace".
-  game.ml_ties "half"         now also used when grading: a tied moneyline pays half
-      (Polymarket settles a tie at $0.50), recorded in the ledger as "half".
-  Availability entries can be defenders or kickers too: leave out drop_receivers /
-      drop_rushers and patch "defense" / "kicker_shift" instead.
-  The report and --save now include plays and 3rd-down conversion per team.
+What changed from draft 4
+  1. You don't type in stats any more. run_week.py fills in the matchup file.
+  2. A "targets" block holds the projected score, yards, catches and TD chances. The engine is tuned
+     until its averages match them, then it supplies what a projection can't: how legs move together.
+     Files without "targets" (your old ones) still run, with draft 4's own numbers.
+  3. Player usage swings from game to game, red-zone roles are separate from the rest of the field, and
+     starting QBs sometimes leave early. That makes the odds on big and small games more realistic.
+  4. About 30x faster if numba is installed. Without it, everything still works, just slower.
+Everything else (legs, odds, availability, combos, EV, --grade, --summary) works as it did in draft 4.
 """
-import argparse, copy, csv, datetime, itertools, json, math, os, random, sys
-from collections import defaultdict
+import argparse, copy, csv, datetime, itertools, json, math, os, re, sys
 
 import numpy as np
+import engine5, tune5
 
 # ---------------------------------------------------------------- constants
 LEAGUE = dict(comp=0.655, ypa=7.0, sack=0.068, intr=0.022, ypc_rush=4.3,
@@ -114,13 +71,6 @@ def val(x, prior, k):
     if n <= 0: return float(x['value'])
     return (x['value'] * n + p * k) / (n + k)
 
-def pick(rng, items, weights):
-    r = rng.random() * sum(weights); acc = 0.0
-    for it, w in zip(items, weights):
-        acc += w
-        if r <= acc: return it
-    return items[-1]
-
 def league_for(cfg):
     """LEAGUE constants, with any overrides from the JSON's "league" block."""
     lg = dict(LEAGUE)
@@ -164,6 +114,8 @@ def apply_patch(cfg, patch):
             missing = names - {r['name'] for r in c[side][lst]}
             if missing: sys.exit(f"{key}: {sorted(missing)} not found in {side} {lst}")
             if names: c[side][lst] = [r for r in c[side][lst] if r['name'] not in names]
+        drop = set(sp.get('drop_receivers', [])) | set(sp.get('drop_rushers', []))
+        if drop and c.get('targets'): c['targets'] = targets_without(c['targets'], drop)
     if 'game' in (patch or {}): deep_merge(c.setdefault('game', {}), patch['game'])
     return c
 
@@ -181,6 +133,7 @@ def remove_out(c, names):
 
 def lineup(cfg, side):
     t = cfg[side]
+    if cfg.get('targets'): return {t['offense']['qb']} | {p['name'] for p in cfg['targets'][side]['players']}
     return ({t['offense']['qb']} | {r['name'] for r in t['receivers']} |
             {r['name'] for r in t['rushers'] if r['name'] != 'QB'})
 
@@ -268,322 +221,70 @@ def build_offense(team, opp, game, is_home, lg):
         M['dz3'] = THIRD_SCALE * (math.log(odds(M['third'])) - math.log(odds(lg3)))
     return M
 
-def apply_form(T, z, sd):
-    """One offense on one simulated day. z ~ N(0, sd) moves its yardage, catch,
-    sack and interception rates together: good days and bad days, plus the fact
-    that our inputs are estimates. Centred so the average day is unchanged."""
-    f = math.exp(z - sd * sd / 2)
-    U = dict(T)
-    U['ypc'] = T['ypc'] * f; U['scr_mean'] = T['scr_mean'] * f; U['qb_run'] = T['qb_run'] * f
-    U['rx'] = [(n, s, shift(c, 0.5 * z), y * f) for n, s, c, y in T['rx']]
-    U['sack'] = shift(T['sack'], -z); U['intr'] = shift(T['intr'], -z)
-    return U
-
-# ---------------------------------------------------------------- engine
-def pass_gain(rng, mean):
-    return max(-2, int(round(rng.gammavariate(1.3, mean / 1.3))))
-
-def run_gain(rng, mean):
-    g = rng.gammavariate(1.6, (mean + 3 - 0.6) / 1.6) - 3
-    if rng.random() < 0.05: g += rng.expovariate(1 / 12)   # breakaway tail
-    return int(round(g))
-
-def fg_prob(dist, kshift, game):
-    d = dist + game.get('weather', {}).get('fg_dist_penalty', 0) - game.get('fg_range_bonus', 0)
-    return 1 / (1 + math.exp(-(6.2 - 0.118 * d + kshift)))
-
-def run_clock(clock, half_end, play_time, between, stopped):
-    """Clock after one snap: the play itself, plus the time until the next snap
-    unless the clock stopped. The clock always stops at the two-minute warning."""
-    before = clock
-    clock -= play_time if stopped else play_time + between
-    tw = half_end + 120
-    if before > tw and clock < tw: clock = min(tw, before - play_time)
-    return clock
-
-def can_kneel(t_left, kneels, def_tos):
-    """Can the leading team run out the clock with kneel-downs from here?"""
-    t = t_left
-    for _ in range(kneels):
-        before = t; t -= 2
-        if t <= 0: return True
-        if def_tos > 0: def_tos -= 1; continue
-        t -= KNEEL_RUNOFF
-        if before > 120 and t < 120: t = min(120, before - 2)    # two-minute warning
-        if t <= 0: return True
-    return False
-
-def kickoff(rng, kicker, score, clock, half_end, ot):
-    """Kickoff after a score -> (next_offense, yardline). A team trailing late
-    by 1-16 tries an onside kick."""
-    recv = other(kicker)
-    behind = score[recv] - score[kicker]
-    if half_end == 0 and not ot and 0 < behind <= 16 and clock < 180:
-        if rng.random() < ONSIDE_RECOVERY: return kicker, 48
-        return recv, 55
-    return recv, KICKOFF_START
-
-def drive(rng, M, off, yl, clock, half_end, score, st, game, tos, ot=False):
-    """Simulate one possession. Returns (next_offense, next_yardline, clock).
-    tos holds each team's timeouts left in this half and is updated in place."""
-    T, dfn = M[off], other(off)
-    max_fg = BASE_FG_RANGE + game.get('fg_range_bonus', 0) - game.get('weather', {}).get('fg_dist_penalty', 0)
-    second_half = half_end == 0          # second half and overtime
-    down, togo = 1, 10
-    qb = T['qb']
-
-    def field_goal(yl, clock):
-        clock -= 6
-        if rng.random() < fg_prob(117 - yl, T['kick'], game):
-            score[off] += 3; st[f'{off}|fg'] += 1; clock -= KICK_TIME
-            return kickoff(rng, off, score, clock, half_end, ot) + (clock,)
-        st[f'{off}|fg_miss'] += 1
-        return dfn, max(20, 100 - (yl - 7)), clock       # spot of the kick, or the 20
-
-    def touchdown(clock):
-        score[off] += 6
-        d = score[off] - score[dfn]
-        if second_half and clock - half_end < 900 and d in (-10, -5, -2, 1, 5):
-            score[off] += 2 * (rng.random() < TWO_PT)        # standard late-game 2-point chart
-        else:
-            score[off] += rng.random() < XP
-        clock -= KICK_TIME
-        return kickoff(rng, off, score, clock, half_end, ot) + (clock,)
-
-    def defensive_td(clock):
-        score[dfn] += 7; st[f'{dfn}|def_td'] += 1; clock -= KICK_TIME
-        return kickoff(rng, dfn, score, clock, half_end, ot) + (clock,)
-
-    while clock > half_end:
-        t_left = clock - half_end
-        diff = score[off] - score[dfn]; need = -diff
-        late = second_half and clock < 900
-        if second_half:
-            hurry = ((diff < 0 and (t_left < 240 or (need > 8 and t_left < 480) or (need > 16 and late)))
-                     or (diff == 0 and t_left < 120))      # tied late: drive for the winning FG
-        else:
-            hurry = t_left < 120
-        milk = second_half and diff > 0 and t_left < 420
-        fg_dist = 117 - yl; in_range = fg_dist <= max_fg
-
-        # ---- victory formation: a leading team kneels when that ends the game
-        if second_half and diff > 0 and down < 4 and yl > 2:
-            def_tos = tos[dfn] if diff <= 16 else 0
-            if can_kneel(t_left, 4 - down, def_tos):
-                yl -= 1; down += 1; togo += 1
-                st[f'{qb}|rush_att'] += 1; st[f'{qb}|rush_yds'] -= 1; st[f'{off}|yds'] -= 1
-                stopped = def_tos > 0 and clock - 2 > half_end
-                if stopped: tos[dfn] -= 1
-                clock = run_clock(clock, half_end, 2, KNEEL_RUNOFF, stopped)
-                continue
-        # ---- end of the first half when backed up: kneel it out
-        if not second_half and t_left <= 20 and yl < 50 and down < 4:
-            yl -= 1; st[f'{qb}|rush_att'] += 1; st[f'{qb}|rush_yds'] -= 1; st[f'{off}|yds'] -= 1
-            return off, yl, half_end
-        # ---- last snap of a half: kick if points help (any time in the 1st half;
-        #      in the 2nd half / OT only to tie or take the lead)
-        if in_range and t_left <= 25 and (tos[off] == 0 or fg_dist <= 45 or t_left <= 12) \
-                and (not second_half or -3 <= diff <= 0):
-            return field_goal(yl, clock)
-
-        # ---- play-call tendency
-        p = T['pass_rate']
-        if down == 3: p = 0.88 if togo >= 5 else (0.55 if togo >= 3 else 0.35)
-        elif down == 2 and togo >= 8: p += 0.10
-        elif down == 1: p -= 0.03
-        if late and diff < -8: p = max(p, 0.80)
-        elif late and diff < 0: p += 0.12
-        elif late and diff > 8: p -= 0.25
-        elif late and diff > 0: p -= 0.12
-        if hurry and not second_half: p = max(p, 0.75)
-        p = min(0.95, max(0.15, p))
-        # ---- 4th down
-        if down == 4:
-            go = ((togo <= 1 and yl >= 45) or (togo <= 2 and 60 <= yl <= 65) or
-                  (yl >= 97 and togo <= 3 and rng.random() < 0.6))
-            if second_half and diff < 0:
-                if need <= 3 and in_range: go = go and t_left > 120      # a FG ties or wins: kick it
-                elif t_left < 300 or (need > 8 and t_left < 600): go = True
-            if not go:
-                if in_range: return field_goal(yl, clock)
-                clock -= PUNT_TIME
-                land = yl + int(rng.gauss(44, 7))
-                return dfn, (20 if land >= 100 else max(1, 100 - land)), clock
-        # ---- penalties (pre-snap time only; the clock stops)
-        r = rng.random()
-        if r < PEN_DEF:
-            yl = min(99, yl + 9); down, togo = 1, min(10, 100 - yl)
-            clock = run_clock(clock, half_end, 8, 0, True); continue
-        if r < PEN_DEF + PEN_OFF:
-            yl = max(1, yl - 10); togo += 10
-            clock = run_clock(clock, half_end, 8, 0, True); continue
-        if down == 3: st[f'{off}|3rd_att'] += 1
-        st[f'{off}|plays'] += 1
-        play_time, stopped = 6, False
-        between = 16 if hurry else RUN_BETWEEN   # time from the whistle to the next snap
-        dz3 = T['dz3'] if down >= 3 else 0.0     # 3rd/4th-down nudge toward the matchup's conversion rate
-        sticks = shift(STICKS, dz3) if dz3 else STICKS
-        # ---- dropback
-        if rng.random() < p:
-            if rng.random() < T['sack']:
-                loss = max(1, int(rng.gauss(7, 2.5))); yl -= loss; gain = -loss
-                st[f'{qb}|sacked'] += 1; st[f'{off}|yds'] -= loss
-                if rng.random() < 0.044:          # strip-sack lost
-                    st[f'{off}|turnovers'] += 1; clock -= play_time
-                    if yl <= 0: return defensive_td(clock)
-                    return dfn, 100 - yl, clock
-            elif T['scramble'] > 0 and rng.random() < T['scramble']:   # QB scramble
-                g = run_gain(rng, T['scr_mean'])
-                if down >= 3 and rng.random() < sticks: g = max(g, togo)   # same as completions
-                g = min(g, 100 - yl); yl += g; gain = g
-                st[f'{qb}|rush_att'] += 1; st[f'{qb}|rush_yds'] += g; st[f'{qb}|scrambles'] += 1
-                st[f'{off}|yds'] += g
-                if hurry and rng.random() < OOB_RUN: stopped = True
-                if rng.random() < T['fum_run']:
-                    st[f'{off}|turnovers'] += 1; clock -= play_time
-                    return dfn, 100 - min(99, max(1, yl)), clock
-                if yl >= 100:
-                    st[f'{qb}|rush_td'] += 1; clock -= play_time
-                    return touchdown(clock)
-            else:
-                st[f'{qb}|pass_att'] += 1
-                if rng.random() < T['intr']:
-                    st[f'{qb}|int'] += 1; st[f'{off}|turnovers'] += 1; clock -= 10
-                    spot = min(99, max(1, yl + int(rng.gauss(14, 8))))
-                    newy = 100 - spot + int(rng.gauss(10, 10))
-                    if newy >= 100: return defensive_td(clock)
-                    return dfn, max(1, newy), clock
-                name, _, c, ym = pick(rng, T['rx'], [x[1] for x in T['rx']])
-                st[f'{name}|targets'] += 1
-                if rng.random() < (shift(c, 0.5 * dz3) if dz3 else c):
-                    g = pass_gain(rng, ym)
-                    if down >= 3 and rng.random() < sticks: g = max(g, togo)
-                    g = min(g, 100 - yl); yl += g; gain = g
-                    st[f'{name}|rec'] += 1; st[f'{name}|rec_yds'] += g
-                    st[f'{name}|long_rec'] = max(st[f'{name}|long_rec'], g)
-                    st[f'{qb}|cmp'] += 1; st[f'{qb}|pass_yds'] += g; st[f'{off}|yds'] += g
-                    between = 14 if hurry else PASS_BETWEEN
-                    if hurry and rng.random() < OOB_PASS: stopped = True
-                    if yl >= 100:
-                        st[f'{name}|rec_td'] += 1; st[f'{qb}|pass_td'] += 1; clock -= play_time
-                        return touchdown(clock)
-                else:
-                    gain = 0; stopped = True          # incompletion stops the clock
-        # ---- run
-        else:
-            name, _, ym = pick(rng, T['rush'], [x[1] for x in T['rush']])
-            carrier = qb if name == 'QB' else name
-            mean = T['ypc'] * ym if name != 'QB' else T['qb_run']
-            if name == 'QB' and togo <= 1 and down >= 3: mean = 1.5
-            g = min(run_gain(rng, mean), 100 - yl)
-            if dz3:                                   # same 3rd/4th-down nudge for runs
-                r = sticks - STICKS
-                if r > 0 and g < togo and rng.random() < r / (1 - STICKS): g = min(togo, 100 - yl)
-                elif r < 0 and togo <= g < 100 - yl and rng.random() < -r / STICKS: g = togo - 1
-            yl += g; gain = g
-            st[f'{carrier}|rush_att'] += 1; st[f'{carrier}|rush_yds'] += g; st[f'{off}|yds'] += g
-            if hurry and rng.random() < OOB_RUN: stopped = True
-            if rng.random() < T['fum_run']:
-                st[f'{off}|turnovers'] += 1; clock -= play_time
-                return dfn, 100 - min(99, max(1, yl)), clock
-            if yl >= 100:
-                st[f'{carrier}|rush_td'] += 1; clock -= play_time
-                return touchdown(clock)
-        if yl <= 0:                                   # safety
-            score[dfn] += 2; clock -= play_time
-            return dfn, 35, clock
-        # ---- clock: leaders milk it, and timeouts stop it when time matters
-        if milk: between += 4
-        between *= T['pace']
-        if not stopped and clock - play_time > half_end:
-            if hurry and tos[off] > 0 and t_left - play_time < 100:
-                tos[off] -= 1; stopped = True
-            elif second_half and 0 < diff <= 16 and tos[dfn] > 0 and t_left - play_time < 170:
-                tos[dfn] -= 1; stopped = True
-        clock = run_clock(clock, half_end, play_time, between, stopped)
-        if gain >= togo:
-            if down == 3: st[f'{off}|3rd_conv'] += 1
-            down, togo = 1, min(10, 100 - yl)
-        else:
-            down += 1; togo -= gain
-            if down > 4:
-                return dfn, 100 - yl, clock
-    return off, yl, clock
-
-
-def simulate_game(rng, M, game):
-    score = {'home': 0, 'away': 0}
-    st = defaultdict(float)
-    first = rng.choice(['home', 'away'])
-    # first half
-    tos = {'home': TIMEOUTS_HALF, 'away': TIMEOUTS_HALF}
-    poss, yl, clock = first, KICKOFF_START, 3600.0
-    while clock > 1800:
-        poss, yl, clock = drive(rng, M, poss, yl, clock, 1800, score, st, game, tos)
-    st['home|pts_1h'], st['away|pts_1h'] = score['home'], score['away']
-    # second half
-    tos = {'home': TIMEOUTS_HALF, 'away': TIMEOUTS_HALF}
-    poss, yl, clock = other(first), KICKOFF_START, 1800.0
-    while clock > 0:
-        poss, yl, clock = drive(rng, M, poss, yl, clock, 0, score, st, game, tos)
-    # overtime: both teams get a possession unless the defense scores on the first one;
-    # after that the next score wins. Regular season: one 10-minute period, can end tied.
-    # Playoffs (game.playoff): 15-minute periods until someone wins.
-    if score['home'] == score['away'] and game.get('overtime', True):
-        st['ot'] = 1
-        playoff = game.get('playoff', False)
-        recv = rng.choice(['home', 'away'])
-        poss, yl, had, done = recv, KICKOFF_START, set(), False
-        while not done:
-            tos = {'home': TIMEOUTS_OT, 'away': TIMEOUTS_OT}
-            clock = 900.0 if playoff else 600.0
-            while clock > 0:
-                had.add(poss)
-                kicking_pts = score[other(recv)]
-                poss, yl, clock = drive(rng, M, poss, yl, clock, 0, score, st, game, tos, ot=True)
-                if len(had) == 1 and score[other(recv)] > kicking_pts: done = True; break
-                if len(had) == 2 and score['home'] != score['away']: done = True; break
-            if not playoff: break
-    st['home|pts'], st['away|pts'] = score['home'], score['away']
-    return st
-
 # ---------------------------------------------------------------- running
+class Games:
+    """Simulated games stored as arrays. arr(games, 'Jared Goff|pass_yds') reads one stat for every game."""
+    TEAM = dict(pts=0, pts_1h=1, yds=2, turnovers=3, plays=4, ot=8, fg=7, def_td=9)
+    def __init__(self, P, T, names, combo): self.P, self.T, self.names, self.combo = P, T, names, combo
+    def __len__(self): return len(self.T)
+    def only(self, mask): return Games(self.P[mask], self.T[mask], self.names, self.combo[mask])
+    def get(self, key):
+        who, stat = key.split('|')
+        if who in ('home', 'away'):
+            j = {'3rd_att': 5, '3rd_conv': 6}.get(stat, self.TEAM.get(stat)); return self.T[:, 0 if who == 'home' else 1, j].astype(float)
+        i = self.names.get(who)
+        if i is None: return np.zeros(len(self))
+        if stat == 'any_td': return (self.P[:, i, 8] + self.P[:, i, 12]).astype(float)
+        return self.P[:, i, engine5.PSTAT[stat]].astype(float)
+
+def targets_without(tg, out):
+    """Projected numbers when some players sit: their work goes to the teammates who play, minus a little."""
+    if not tg: return None
+    tg = copy.deepcopy(tg)
+    for s in ('home', 'away'):
+        ps = tg[s]['players']; gone = [p for p in ps if p['name'] in out]; left = [p for p in ps if p['name'] not in out]
+        for keys, keep in ((('rec', 'recy'), .85), (('ruy',), .95)):
+            for k in keys:
+                lost = sum(p.get(k, 0) for p in gone); have = sum(p.get(k, 0) for p in left)
+                if lost and have:
+                    for p in left: p[k] = p.get(k, 0) * (1 + keep * lost / have)
+        if gone:
+            tg[s]['pay'] -= .15 * sum(p.get('recy', 0) for p in gone)
+            up = 1 + .5 * sum(p.get('atd', 0) or 0 for p in gone) / max(.3, sum(p.get('atd', 0) or 0 for p in left))
+            for p in left: p['atd'] = min(.9, (p.get('atd') or 0) * up)
+        tg[s]['players'] = left
+    return tg
+
 def run(cfg, sims, seed):
-    """Simulate. With availability entries, each game first draws who plays
-    (independently per player) and uses that scenario's matchup numbers; then
-    it draws each offense's form for the day."""
-    lg = league_for(cfg)
-    avail = check_availability(cfg)
-    combos = list(itertools.product([True, False], repeat=len(avail)))   # True = plays
-    index = {c: i for i, c in enumerate(combos)}
-    Ms, gcfgs, cfgs = [], [], []
-    for combo in combos:
+    """Simulate. Each combination of questionable players playing or sitting is its own matchup,
+    simulated in proportion to its chance. With a "targets" block the engine is tuned to it first."""
+    lg = league_for(cfg); avail = check_availability(cfg)
+    combos = list(itertools.product([True, False], repeat=len(avail))); rng = np.random.default_rng(seed)
+    probs = np.array([math.prod(a['p_play'] if c else 1 - a['p_play'] for a, c in zip(avail, combo)) for combo in combos])
+    counts = rng.multinomial(sims, probs / probs.sum()); Ms, cfgs, parts = [], [], []; names = {}
+    for i, combo in enumerate(combos):
         c, out = cfg, set()
         for a, plays in zip(avail, combo):
-            if not plays:
-                c = apply_patch(c, a.get('if_out', {})); out.add(a['player'])
+            if not plays: c = apply_patch(c, a.get('if_out', {})); out.add(a['player'])
         if out: c = remove_out(c, out)
-        g = c.get('game', {})
-        Ms.append({'home': build_offense(c['home'], c['away'], g, True, lg),
-                   'away': build_offense(c['away'], c['home'], g, False, lg)})
-        gcfgs.append(g); cfgs.append(c)
-    rng = random.Random(seed)
-    games = []
-    for _ in range(sims):
-        i = index[tuple(rng.random() < a['p_play'] for a in avail)] if avail else 0
-        g = gcfgs[i]; Mi = Ms[i]
-        sd, td = float(g.get('form_sd', FORM_SD)), float(g.get('team_form_sd', TEAM_SD))
-        if sd > 0 or td > 0:
-            th, ta = rng.gauss(0, td), rng.gauss(0, td)          # whole-team form
-            zs = {'home': rng.gauss(0, sd) + th - ta, 'away': rng.gauss(0, sd) + ta - th}
-            tot = math.sqrt(sd * sd + 2 * td * td)
-            Mi = {s: apply_form(Mi[s], zs[s], tot) for s in ('home', 'away')}
-        st = simulate_game(rng, Mi, g)
-        st['combo'] = i
-        games.append(st)
-    cidx = np.array([g['combo'] for g in games], dtype=int)
-    ctx = dict(Ms=Ms, cfgs=cfgs, combos=combos, avail=avail, cidx=cidx)
-    return games, ctx
+        g = c.get('game', {}); M = {'home': build_offense(c['home'], c['away'], g, True, lg), 'away': build_offense(c['away'], c['home'], g, False, lg)}
+        tg = targets_without(c.get('targets'), out)
+        if tg and counts[i]:
+            M, N = tune5.tune(M, tg, g, n=4000 if engine5.FAST else 700, iters=12 if engine5.FAST else 6)
+            fs, ts, ut, uc, ex = tune5.FORM, tune5.TEAM, tune5.UTGT, tune5.UCAR, True
+        else:
+            N = tune5.name_index(M); fs, ts, ut, uc, ex = FORM_SD, TEAM_SD, 0., 0., False
+        fs, ts = float(g.get('form_sd', fs)), float(g.get('team_form_sd', ts))
+        for n in N: names.setdefault(n, len(names))
+        Ms.append(M); cfgs.append(c)
+        if counts[i]: parts.append((i, N) + engine5.simulate(M, N, counts[i], seed * 1000 + i, g, fs, ts, ut, uc, ex))
+    P = np.zeros((sims, len(names), 15), np.int16); T = np.zeros((sims, 2, 10), np.int16); cidx = np.zeros(sims, int); k = 0
+    for i, N, p, t in parts:
+        m = len(t); T[k:k + m] = t; cidx[k:k + m] = i
+        for n, j in N.items(): P[k:k + m, names[n]] = p[:, j]
+        k += m
+    order = rng.permutation(sims); games = Games(P[order], T[order], names, cidx[order])
+    return games, dict(Ms=Ms, cfgs=cfgs, combos=combos, avail=avail, cidx=games.combo)
 
 def in_lineup(ctx, name, side=None):
     """Boolean mask of simulated games in which this player was active."""
@@ -598,13 +299,9 @@ def plays_mask(ctx, player):
 
 # ---------------------------------------------------------------- grading legs
 PLAYER_STATS = {'pass_att', 'cmp', 'pass_yds', 'pass_td', 'int', 'sacked', 'rush_att', 'rush_yds',
-                'rush_td', 'targets', 'rec', 'rec_yds', 'rec_td', 'long_rec', 'any_td', 'scrambles'}
+                'rush_td', 'targets', 'rec', 'rec_yds', 'rec_td', 'long_rec', 'any_td', 'scrambles'}   # any_td = rushing or receiving
 
-def arr(games, key):
-    if key.endswith('|any_td'):
-        p = key.split('|')[0]
-        return np.array([g.get(f'{p}|rush_td', 0) + g.get(f'{p}|rec_td', 0) for g in games])
-    return np.array([g.get(key, 0) for g in games], dtype=float)
+def arr(games, key): return games.get(key)
 
 def grade_leg(leg, games):
     """Return (win, push) boolean arrays, one entry per simulated game."""
@@ -709,22 +406,22 @@ def report(cfg, games, ctx, market_weight):
         qbs = list(dict.fromkeys(M[side]['qb'] for M in ctx['Ms']))
         for q in qbs:
             mk = in_lineup(ctx, q, side) & np.isin(ctx['cidx'], [i for i, M in enumerate(ctx['Ms']) if M[side]['qb'] == q])
-            g = [x for x, keep in zip(games, mk) if keep]
-            if not g: continue
+            g = games.only(mk)
+            if not len(g): continue
             share = f" [{mk.mean():.0%} of games]" if len(qbs) > 1 else ""
             print(f"   {T['name']}: {q}{share} {arr(g, q + '|pass_yds').mean():.0f} pass yds "
                   f"({arr(g, q + '|pass_att').mean():.0f} att, {arr(g, q + '|int').mean():.2f} INT), "
                   f"rush {arr(g, q + '|rush_att').mean():.1f} att / {arr(g, q + '|rush_yds').mean():.0f} yds")
-        names = list(dict.fromkeys(n for M in ctx['Ms'] for n, *_ in M[side]['rx']))
+        names = list(dict.fromkeys(n for M in ctx['Ms'] for n, *_ in M[side]['rx'] if not n.endswith(' other')))
         for name in names:
-            mk = in_lineup(ctx, name, side); g = [x for x, keep in zip(games, mk) if keep]
+            mk = in_lineup(ctx, name, side); g = games.only(mk)
             y = arr(g, name + '|rec_yds')
             if y.mean() >= 15:
                 tag = f"  [{mk.mean():.0%} of games]" if mk.mean() < 0.999 else ""
                 print(f"     {name:22s} rec {arr(g, name + '|rec').mean():4.1f}  yds {y.mean():5.1f} / {np.median(y):4.0f}{tag}")
         rnames = list(dict.fromkeys(n for M in ctx['Ms'] for n, *_ in M[side]['rush'] if n not in qbs and n != 'QB'))
         for name in rnames:
-            mk = in_lineup(ctx, name, side); g = [x for x, keep in zip(games, mk) if keep]
+            mk = in_lineup(ctx, name, side); g = games.only(mk)
             y = arr(g, name + '|rush_yds')
             if y.mean() >= 10:
                 print(f"     {name:22s} rush yds {y.mean():5.1f} / {np.median(y):4.0f}")
@@ -804,6 +501,73 @@ def to_jsonable(x):
     if isinstance(x, (np.floating, float)): return None if math.isnan(x) else round(float(x), 4)
     if isinstance(x, np.integer): return int(x)
     return x
+
+# ---------------------------------------------------------------- quick combos and fair prices
+def all_players(ctx):
+    return list(dict.fromkeys(n for M in ctx['Ms'] for sd in ('home', 'away') for n in
+                              [M[sd]['qb']] + [r[0] for r in M[sd]['rx']] + [r[0] for r in M[sd]['rush']] if n != 'QB' and not n.endswith(' other')))
+
+def find_player(text, ctx):
+    """Match 'Gibbs', 'st. brown' or a full name to one player in the game."""
+    k = lambda x: re.sub(r'[^a-z ]', '', x.lower().replace('-', ' ')).strip(); names = all_players(ctx); t = k(text)
+    for test in (lambda n: k(n) == t, lambda n: k(n).endswith(' ' + t), lambda n: t in k(n)):
+        m = [n for n in names if test(n)]
+        if len(m) == 1: return m[0]
+        if len(m) > 1: sys.exit(f"'{text}' could be {', '.join(m)}. Use the full name.")
+    sys.exit(f"Can't find a player called '{text}'. Players in this game: {', '.join(names)}")
+
+STAT_WORDS = [(r'pass(ing)? tds?|td pass(es)?', 'pass_td'), (r'pass(ing)?( yards| yds)?', 'pass_yds'), (r'rush(ing)?( yards| yds)?', 'rush_yds'),
+              (r'rec(eiving)? (yards|yds)|yards|yds', 'rec_yds'), (r'rec(s|eptions?)?|catches', 'rec'), (r'ints?|interceptions?', 'int'), (r'tds?|touchdowns?', 'any_td')]
+def parse_leg(text, cfg, ctx):
+    """'DET ML', 'NYG +6.5', 'over 49.5', 'Gibbs TD', 'Goff 250+ pass', 'St. Brown 6+ rec', 'Nabers under 74.5 rec yds'"""
+    t = ' '.join(text.split()); side = {cfg[s]['name'].lower(): s for s in ('home', 'away')}
+    m = re.fullmatch(r'(over|under|o|u) ?(\d+(\.\d+)?)', t, re.I)
+    if m: return dict(type='total', side='over' if m[1][0].lower() == 'o' else 'under', line=float(m[2]), label=t)
+    m = re.fullmatch(r'(\w+) (ml|win|to win|moneyline)', t, re.I)
+    if m and m[1].lower() in side: return dict(type='moneyline', team=side[m[1].lower()], label=t)
+    m = re.fullmatch(r'(\w+) ([+-]\d+(\.\d+)?)', t)
+    if m and m[1].lower() in side: return dict(type='spread', team=side[m[1].lower()], line=float(m[2]), label=t)
+    m = re.fullmatch(r'(.+?) (?:anytime )?(?:td|touchdown)', t, re.I)
+    if m and not re.search(r'\d', m[1]): return dict(type='player', player=find_player(m[1], ctx), stat='any_td', side='over', line=.5, label=t)
+    m = re.fullmatch(r'(.+?) (?:(\d+)\+|(over|under|o|u) ?(\d+(?:\.\d+)?)) ?(.*)', t, re.I)
+    if m:
+        stat = next((s for p, s in STAT_WORDS if re.fullmatch(p, m[5].strip().lower())), None)
+        if stat is None: sys.exit(f"'{t}': say which stat, for example pass, pass TD, rush, rec yds or rec.")
+        if m[2]: return dict(type='player', player=find_player(m[1], ctx), stat=stat, side='over', line=float(m[2]) - .5, label=t)
+        return dict(type='player', player=find_player(m[1], ctx), stat=stat, side='over' if m[3][0].lower() == 'o' else 'under', line=float(m[4]), label=t)
+    sys.exit(f"Can't read the leg '{t}'. Try: DET ML; NYG +6.5; over 49.5; Gibbs TD; Goff 250+ pass; St. Brown 6+ rec; Nabers 70+ rec yds")
+
+def american(p): return '-' if p <= 0 or p >= 1 else (f"{-100 * p / (1 - p):.0f}" if p >= .5 else f"+{100 * (1 - p) / p:.0f}")
+
+def price_combo(text, cfg, games, ctx, payout=None):
+    legs = [parse_leg(x, cfg, ctx) for x in re.split(r'\s*;\s*', text.strip().strip(';'))]; live = np.ones(len(games), bool); hit = live.copy(); ps = []
+    for l in legs:
+        if l['type'] == 'player': live &= in_lineup(ctx, l['player'])
+    for l in legs:
+        w, p = grade_leg(l, games); hit &= w & ~p; ps.append((w & ~p)[live].mean())
+    pj = hit[live].mean(); ind = float(np.prod(ps)); se = math.sqrt(max(pj * (1 - pj), 1e-9) / live.sum())
+    print('\n  Combo')
+    for l, p in zip(legs, ps): print(f"   {l['label']:36s} {p:6.1%}   fair {american(p)}")
+    if pj == 0: print('   This never happened in the simulations.'); return
+    print(f"\n   All of them hit: {pj:.1%} (+/- {1.96 * se:.1%})   fair payout {1 / pj:.2f}x ({american(pj)})")
+    print(f"   Multiplying the legs gives {ind:.1%}, so moving together makes this x{pj / ind:.2f} as likely")
+    if payout: print(f"   At {payout}x you need {1 / payout:.1%} to break even. Expected value per $1: {pj * payout - 1:+.2f}")
+
+def sheet(cfg, games, ctx):
+    print('\n  Fair chances (no market price needed). Compare these with what Polymarket or a book charges.')
+    for side in ('home', 'away'):
+        q = ctx['Ms'][0][side]['qb']; g = games.only(in_lineup(ctx, q, side)); f = lambda n, st, ls, G: '  '.join(f"{l}+ {np.mean(arr(G, n + '|' + st) >= l):4.0%}" for l in ls)
+        print(f"\n   {cfg[side]['name']}\n    {q}: pass {f(q, 'pass_yds', (200, 225, 250, 275, 300), g)}   pass TD {f(q, 'pass_td', (1, 2, 3), g)}   rush {f(q, 'rush_yds', (10, 20, 30, 40), g)}   TD {np.mean(arr(g, q + '|any_td') > 0):.0%}")
+        ps = [n for M in ctx['Ms'] for n in [r[0] for r in M[side]['rx']] + [r[0] for r in M[side]['rush']] if n != 'QB' and not n.endswith(' other')]
+        for n in dict.fromkeys(ps):
+            g = games.only(in_lineup(ctx, n, side))
+            if not len(g): continue
+            a, b = arr(g, n + '|rec_yds').mean(), arr(g, n + '|rush_yds').mean()
+            if a + b < 12: continue
+            row = [f"TD {np.mean(arr(g, n + '|any_td') > 0):4.0%}"]
+            if b >= 10: row.append('rush ' + f(n, 'rush_yds', (25, 40, 50, 60, 70, 80, 100), g))
+            if a >= 10: row.append('rec yds ' + f(n, 'rec_yds', (25, 40, 50, 60, 70, 80, 100), g)); row.append('catches ' + f(n, 'rec', (2, 3, 4, 5, 6, 7), g))
+            print(f"    {n:22s} " + '\n                           '.join(row))
 
 # ---------------------------------------------------------------- grading real results
 LEDGER_FIELDS = ['created', 'matchup', 'game', 'label', 'type', 'model', 'price', 'no_vig', 'blend',
@@ -978,6 +742,9 @@ def main():
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--market-weight', type=float, default=None,
                     help='weight on the no-vig market in the blend (default: game.market_weight or 0.7)')
+    ap.add_argument('--combo', metavar='LEGS', help='price one combo, legs separated by semicolons, for example "DET ML; Gibbs TD; over 49.5"')
+    ap.add_argument('--payout', type=float, help='with --combo: what it pays per $1, for example 4.2')
+    ap.add_argument('--sheet', action='store_true', help='fair chances for every common prop')
     ap.add_argument('--save', metavar='PATH', help='write the predictions to a JSON file for grading later')
     ap.add_argument('--grade', metavar='PREDS', help='settle a saved predictions file against --result')
     ap.add_argument('--result', metavar='RESULT', help='JSON with the real final score and player stats')
@@ -995,11 +762,13 @@ def main():
         return summary(args.ledger)
     if not args.matchup:
         ap.error('give a matchup JSON file, or --calibrate / --grade / --summary')
-    with open(args.matchup) as f:
+    with open(args.matchup, encoding='utf-8') as f:
         cfg = json.load(f)
     w = args.market_weight if args.market_weight is not None else cfg.get('game', {}).get('market_weight', 0.7)
     if not 0 <= w <= 1: ap.error('--market-weight must be between 0 and 1')
     games, ctx = run(cfg, args.sims, args.seed)
+    if args.combo: return price_combo(args.combo, cfg, games, ctx, args.payout)
+    if args.sheet: return sheet(cfg, games, ctx)
     out = report(cfg, games, ctx, w)
     if args.save:
         out.update(created=datetime.datetime.now().isoformat(timespec='seconds'), matchup=args.matchup,
