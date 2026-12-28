@@ -1,11 +1,7 @@
 {
-  "2026-16": {
-    "qb": {
-      "ARI": "Carson Beck"
-    },
-    "out": [],
-    "in": [],
-    "lines": {},
-    "note": "Version 2.2. Built Sunday night, Dec 27. Only Monday's game is left this week. Lines are the latest in the public nflverse file."
+  "_example 2026-17": {
+    "qb": {"PIT": "Will Howard"},
+    "out": ["Player Name"],
+    "wind": {"CHI": 18}
   }
 }

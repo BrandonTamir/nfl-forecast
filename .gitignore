@@ -1,4 +1,15 @@
+# downloaded play-by-play data (about 300 MB)
 data/
-out/
-matchups/
+# Python
 __pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+# editors
+.idea/
+.vscode/
+# local output
+output/
