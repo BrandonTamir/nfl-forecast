@@ -1,6 +1,6 @@
 # Changelog
 
-Every version of this project, what improved, and what that was worth. Each one has a tag, so the code can be read exactly as it was: see [Releases](https://github.com/BrandonTamir/nfl-forecast/releases).
+Every version of this project, what improved, and what that was worth. The old code is kept exactly as it was in [`versions/`](versions).
 
 ## All versions on the same games
 
@@ -21,7 +21,7 @@ The sample is every 2025 and 2026 game through December 27, 2026. On these two s
 
 ---
 
-## [2.3.0](https://github.com/BrandonTamir/nfl-forecast/releases/tag/v2.3.0) · December 28, 2026
+## 2.3.0 · December 28, 2026
 
 **From a script to a project that others can check.** The forecasts are the same as in 2.2. What changed is how they are built, tested and published.
 
@@ -39,9 +39,9 @@ Fixed
 - In the backtest, the model's win chance borrowed this week's posted total. It now uses its own.
 
 Removed
-- The tools for pricing bets. They are still in the 2.2 release.
+- The tools for pricing bets. They are still in [version 2.2](versions/v2.2).
 
-## [2.2](https://github.com/BrandonTamir/nfl-forecast/releases/tag/v2.2) · December 27, 2026
+## [2.2](versions/v2.2) · December 27, 2026
 
 **A new model, tested before it was trusted.** The simulator's own predictions were replaced by ratings learned from twelve seasons of play-by-play.
 
@@ -59,9 +59,9 @@ Learned
 
 Versions 2.0 and 2.1 were steps on the way here and weren't saved separately. 2.0 had the ratings and quarterbacks. 2.1 added injured starters, recorded weather and past betting lines corrected for the quarterback. On the 520 decided games of 2025 and 2026 played by the afternoon of December 27, 2.0 picked 344 winners and 2.1 picked 350.
 
-## [Draft 4](https://github.com/BrandonTamir/nfl-forecast/releases/tag/draft-4) · October 20, 2026
+## [Draft 4](versions/draft-4) · October 20, 2026
 
-**Third downs and possession.**
+**Third downs and possession.** ([every line that changed](https://github.com/BrandonTamir/nfl-forecast/compare/2a27bc7...b18aa44))
 
 Improved
 - Third-down rates for both teams now shape a drive, so a team that keeps the ball gets its share of the plays.
@@ -69,9 +69,9 @@ Improved
 - Tied games can be graded as half a win.
 - The report shows plays and third-down rate for each team.
 
-## [Draft 3](https://github.com/BrandonTamir/nfl-forecast/releases/tag/draft-3) · October 20, 2026
+## [Draft 3](versions/draft-3) · October 20, 2026
 
-**Made the spread of results realistic, and started keeping score.**
+**Made the spread of results realistic, and started keeping score.** ([every line that changed](https://github.com/BrandonTamir/nfl-forecast/compare/f7e16be...2a27bc7))
 
 Improved
 - Teams have good and bad days. Before this, simulated games were too alike: the typical swing in the margin was 11.9 points, and it became 13.7. Real games are around 13.
@@ -83,9 +83,9 @@ Improved
 Fixed
 - Interceptions were lowering the simulated completion rate below the number that was put in.
 
-## [Draft 2](https://github.com/BrandonTamir/nfl-forecast/releases/tag/draft-2) · October 19, 2026
+## [Draft 2](versions/draft-2) · October 19, 2026
 
-**Handled uncertainty about who plays.**
+**Handled uncertainty about who plays.** ([every line that changed](https://github.com/BrandonTamir/nfl-forecast/compare/782f2c4...f7e16be))
 
 Improved
 - Each questionable player gets a chance of playing. Every simulated game draws who is in, and the report shows the forecast both ways.
@@ -94,7 +94,7 @@ Improved
 - Forecasts are blended with the betting market after its built-in cut is removed.
 - League averages can be updated without touching the code.
 
-## [Draft 1](https://github.com/BrandonTamir/nfl-forecast/releases/tag/draft-1) · October 15, 2026
+## [Draft 1](versions/draft-1) · October 15, 2026
 
 **The first working version.** A simulator that plays an NFL game snap by snap, thousands of times.
 

@@ -3,7 +3,7 @@
 [![Tests](https://github.com/BrandonTamir/nfl-forecast/actions/workflows/tests.yml/badge.svg)](https://github.com/BrandonTamir/nfl-forecast/actions/workflows/tests.yml)
 [![Live forecasts](https://github.com/BrandonTamir/nfl-forecast/actions/workflows/forecast.yml/badge.svg)](https://github.com/BrandonTamir/nfl-forecast/actions/workflows/forecast.yml)
 
-**[See the live results page](https://brandontamir.github.io/nfl-forecast/)** · [How it works](docs/HOW_IT_WORKS.md) · [Changelog](CHANGELOG.md) · [All versions](https://github.com/BrandonTamir/nfl-forecast/releases)
+**[See the live results page](https://brandontamir.github.io/nfl-forecast/)** · [How it works](docs/HOW_IT_WORKS.md) · [Changelog](CHANGELOG.md) · [All versions](versions)
 
 Predicts every NFL game from public play-by-play data, then **logs each forecast before kickoff and grades it in public**.
 
@@ -107,6 +107,7 @@ Late news the data doesn't have yet, such as a surprise starter, goes in `overri
 | `nfl_forecast/forecast.py`, `live.py` | Weekly forecasts, the log and the grading |
 | `nfl_forecast/backtest.py` | The walk-forward test and the baselines |
 | `nfl_forecast/players.py`, `simulator/` | Player projections and the simulator |
+| `versions/` | Every earlier version, exactly as it was |
 | `scripts/compare_versions.py` | Runs every old version on the same games |
 
 ## What's next
