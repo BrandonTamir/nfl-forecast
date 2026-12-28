@@ -1,0 +1,64 @@
+{
+ "seasons": [
+  2025,
+  2026
+ ],
+ "sims": 2000,
+ "actual_average_total": 45.9,
+ "versions": [
+  {
+   "version": "Draft 1",
+   "games": 524,
+   "right": 327,
+   "decided": 521,
+   "brier": 0.2256,
+   "margin_error": 10.07,
+   "average_total": 46.5
+  },
+  {
+   "version": "Draft 2",
+   "games": 524,
+   "right": 325,
+   "decided": 521,
+   "brier": 0.224,
+   "margin_error": 10.01,
+   "average_total": 45.6
+  },
+  {
+   "version": "Draft 3",
+   "games": 524,
+   "right": 325,
+   "decided": 521,
+   "brier": 0.2244,
+   "margin_error": 10.02,
+   "average_total": 48.2
+  },
+  {
+   "version": "Draft 4",
+   "games": 524,
+   "right": 327,
+   "decided": 521,
+   "brier": 0.2235,
+   "margin_error": 10.06,
+   "average_total": 48.3
+  },
+  {
+   "version": "Current model",
+   "games": 524,
+   "right": 351,
+   "decided": 521,
+   "brier": 0.2103,
+   "margin_error": 9.66,
+   "average_total": null
+  },
+  {
+   "version": "Sportsbook closing line",
+   "games": 524,
+   "right": 349,
+   "decided": 521,
+   "brier": 0.2094,
+   "margin_error": 9.49,
+   "average_total": null
+  }
+ ]
+}
