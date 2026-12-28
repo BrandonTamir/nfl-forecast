@@ -1,0 +1,45 @@
+name: Live forecasts
+
+# Every morning of the season (7:37 or 8:37 AM Eastern), before the earliest kickoff:
+# grade finished games, forecast the coming ones, log any that start within 30 hours.
+on:
+  schedule:
+    - cron: "37 12 * 1,2,9-12 *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: live-forecasts
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - id: date
+        run: echo "year=$(date +%Y)" >> "$GITHUB_OUTPUT"
+      # Past seasons never change, so keep them. The current season is downloaded again every time.
+      - uses: actions/cache@v6
+        with:
+          path: data
+          key: nfl-data-${{ steps.date.outputs.year }}
+          restore-keys: nfl-data-
+      - run: pip install -e .
+      - run: python -m nfl_forecast update
+      - name: Commit the new forecasts
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add forecasts docs README.md
+          if git diff --cached --quiet; then echo "Nothing new"; exit 0; fi
+          git commit -m "Forecasts for $(date -u +%F)"
+          git pull --rebase
+          git push
