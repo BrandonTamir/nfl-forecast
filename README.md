@@ -1,5 +1,10 @@
 # NFL Forecast
 
+[![Tests](https://github.com/BrandonTamir/nfl-forecast/actions/workflows/tests.yml/badge.svg)](https://github.com/BrandonTamir/nfl-forecast/actions/workflows/tests.yml)
+[![Live forecasts](https://github.com/BrandonTamir/nfl-forecast/actions/workflows/forecast.yml/badge.svg)](https://github.com/BrandonTamir/nfl-forecast/actions/workflows/forecast.yml)
+
+**[See the live results page](https://brandontamir.github.io/nfl-forecast/)** · [How it works](docs/HOW_IT_WORKS.md) · [Changelog](CHANGELOG.md) · [All versions](https://github.com/BrandonTamir/nfl-forecast/releases)
+
 Predicts every NFL game from public play-by-play data, then **logs each forecast before kickoff and grades it in public**.
 
 The hard part of a project like this isn't getting a good-looking number. It's knowing whether to believe it. So the work here went into three things: a backtest that can't see the future, tests that check it can't, and a live record that updates itself every morning of the season.
@@ -35,6 +40,19 @@ Updated 2026-12-28.
 
 Each morning a GitHub Actions job forecasts the coming games and adds any that start within 30 hours to [`forecasts/log.csv`](forecasts/log.csv). Rows are only ever added, and the last one before kickoff is the one that counts. The graded games are in [`forecasts/graded.csv`](forecasts/graded.csv).
 
+## From first draft to now
+
+| Version | What improved | Winners picked |
+|---|---|---|
+| Draft 1, October 15 | First play-by-play simulator | 62.8% |
+| Draft 2, October 19 | Questionable players, quarterback scrambles | 62.4% |
+| Draft 3, October 20 | Good and bad days, clock management, overtime | 62.4% |
+| Draft 4, October 20 | Third downs and possession | 62.8% |
+| **2.2, December 27** | **Ratings learned from past seasons, walk-forward testing** | **67.4%** |
+| 2.3, December 28 | Live record, automated tests, readable code | same forecasts |
+
+All versions ran on the same 524 games from 2025 and 2026. Three rounds of making the simulator more realistic didn't improve its picks. Better ratings of the teams going in did. The [changelog](CHANGELOG.md) has the full story.
+
 ## How it works
 
 1. **Condense.** Twelve seasons of play-by-play become one row per team per game: expected points added (EPA) per play, success rate, special teams and so on. Plays after the game is decided count about a third.
@@ -65,7 +83,7 @@ There are also player projections (gradient boosting) and a play-by-play simulat
 Needs Python 3.11 or newer. The first run downloads about 300 MB.
 
 ```
-git clone <this repository>
+git clone https://github.com/BrandonTamir/nfl-forecast.git
 cd nfl-forecast
 pip install -e ".[dev,charts]"
 
@@ -89,7 +107,14 @@ Late news the data doesn't have yet, such as a surprise starter, goes in `overri
 | `nfl_forecast/forecast.py`, `live.py` | Weekly forecasts, the log and the grading |
 | `nfl_forecast/backtest.py` | The walk-forward test and the baselines |
 | `nfl_forecast/players.py`, `simulator/` | Player projections and the simulator |
+| `scripts/compare_versions.py` | Runs every old version on the same games |
+
+## What's next
+
+- Put player projections on the live record too.
+- Rate injured players by how good they are, not only by how much they play.
+- Work on totals, the weakest part.
 
 ## Credits
 
-Data from [nflverse](https://github.com/nflverse) and Elo ratings from [nfeloqb](https://github.com/greerreNFL/nfeloqb). Built with Claude as a coding partner. This is a student project, not betting advice.
+Data from [nflverse](https://github.com/nflverse) and Elo ratings from [nfeloqb](https://github.com/greerreNFL/nfeloqb). Built with Claude as a coding partner. This is a student project, not betting advice. [MIT License](LICENSE).
