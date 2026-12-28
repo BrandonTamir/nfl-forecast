@@ -1,2 +1,3 @@
 logged_at_utc,model_version,game_id,kickoff_utc,away_team,home_team,away_qb_name,home_qb_name,spread_line,total_line,model_margin,model_total,model_home_win,market_home_win,blend_home_win
 2026-12-28T05:12:34Z,2.3.0,2026_16_NYG_DET,2026-12-29T01:15:00Z,NYG,DET,J.J. McCarthy,Jared Goff,6.5,50.5,9.2161,52.2888,0.7475,0.7338,0.7138
+2026-12-28T05:50:17Z,2.3.0,2026_16_NYG_DET,2026-12-29T01:15:00Z,NYG,DET,J.J. McCarthy,Jared Goff,6.5,50.5,9.2161,52.2888,0.7475,0.7338,0.7138
