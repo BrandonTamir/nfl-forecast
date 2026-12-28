@@ -41,6 +41,7 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 110
 target-version = "py311"
+extend-exclude = ["versions"]  # kept exactly as they were
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

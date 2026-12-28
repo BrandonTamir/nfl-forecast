@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NFL Model Board</title>
+<meta name="claude:search" content="Weekly NFL prediction board. One card per game with win chance, projected score, sportsbook line, the model's own line and player chances for yards and touchdowns, a combo builder that prices parlays from simulated games, plus a week-by-week record for the season and a track record against closing lines.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef2ef,#0e1411);--card:light-dark(#fff,#161f1a);--ink:light-dark(#16201a,#e4ece7);--mut:light-dark(#55655c,#9babA2);--line:light-dark(#d6ded9,#2a3530);--acc:light-dark(#1d7348,#52c088);--soft:light-dark(#d8ebe0,#1d3a2b);--flag:light-dark(#8f580c,#e3ac4a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1180px;margin:auto;padding:24px 16px 48px;display:grid;gap:32px}
+h1,h2,h3{font-family:"Saira Condensed","Arial Narrow",sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,7vw,52px)}h2{font-size:27px}h3{font-size:18px}p{margin:0;max-width:68ch}
+.mut{color:var(--mut)}.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+section{display:grid;gap:14px}.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:grid;gap:10px;align-content:start}
+.top{display:flex;justify-content:space-between;gap:8px;font-size:14px;color:var(--mut)}
+.team{display:grid;grid-template-columns:1fr auto auto;gap:14px;align-items:baseline;font:600 23px/1.15 "Saira Condensed","Arial Narrow",sans-serif}
+.team .sc{color:var(--mut);font-size:20px;min-width:24px;text-align:right}.team .w{min-width:48px;text-align:right}.fav .w{color:var(--acc)}
+.bar{height:7px;border-radius:4px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+.facts{display:grid;gap:2px;font-size:15px}.facts b{font-weight:700}.gap{color:var(--flag);font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;font-size:13px;color:var(--mut);font-weight:600}th,td{padding:4px 0;border-bottom:1px solid var(--line)}tr:last-child td{border:0}td+td,th+th{text-align:right;padding-left:8px}.sep td{border-top:2px solid var(--line)}
+summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:15px;min-height:32px;display:flex;align-items:center}summary::before{content:"+ "}details[open] summary::before{content:"– "}
+ol{list-style:none;margin:0;padding:0;display:grid;gap:5px;font-size:15px}ol li{display:flex;justify-content:space-between;gap:10px}
+.rec{display:grid;gap:10px}.row{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) 62px;gap:10px;align-items:center;font-size:15px}.row .t{height:20px;background:var(--line);border-radius:3px}.row .t i{display:block;height:100%;background:var(--mut);border-radius:3px}.row.me .t i{background:var(--acc)}.row.me{font-weight:700}
+.fld{display:grid;gap:4px;font-size:14px;color:var(--mut)}select,input,button{font:16px "Source Sans 3",system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 10px;width:100%}button{background:var(--acc);color:var(--card);border:0;font-weight:700;cursor:pointer}.addrow{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:10px;align-items:end}.pay{max-width:220px}:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#cs li{align-items:center;border-bottom:1px solid var(--line);padding:2px 0}#cs button{width:44px;background:none;color:var(--mut);font-weight:400}.res{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.res b{display:block;font:700 28px/1.1 "Saira Condensed","Arial Narrow",sans-serif}.res span{font-size:14px;color:var(--mut)}
+ul{margin:0;padding-left:18px;display:grid;gap:6px;max-width:72ch}
+@media(max-width:480px){.row{grid-template-columns:minmax(0,1fr) 62px}.row .t{grid-column:1/-1;grid-row:2;height:12px}}
+</style></head><body><main>
+<header style="display:grid;gap:8px"><h1 id="ttl"></h1><p id="sub" class="mut"></p></header>
+<section id="games"></section>
+<section id="build"><h2>Combo builder</h2><p>Pick legs from one game. They're counted together on the same simulated games, so legs that tend to hit together are priced that way.</p>
+<div class="card"><label class="fld">Game <select id="cg"></select></label><div class="addrow"><label class="fld">Leg <select id="cl"></select></label><button id="ca" type="button">Add leg</button></div><ol id="cs"></ol><div class="res" id="cr" aria-live="polite"></div><label class="fld pay">What it pays per $1 <input id="cp" inputmode="decimal" placeholder="5.00" autocomplete="off"></label><p id="ce" aria-live="polite"></p></div></section>
+<section><h2>Quick hits</h2><div class="grid" id="hits"></div></section>
+<section id="season"><h2>This season, week by week</h2><p id="stxt"></p><div class="card"><table id="stab"></table></div></section>
+<section><h2>How good is it?</h2><p id="btxt"></p><div class="card rec" id="rec"></div><div class="grid" id="cal"></div></section>
+<section><h2>How to read this</h2><ul>
+<li><b>Win % and projected score</b> are the best estimate: mostly the sportsbook line, nudged by the model. In testing, that mix is what predicted games best.</li>
+<li><b>Model alone</b> is what the model would set as the line without seeing this week's number. A big gap is worth a second look. It isn't proof the book is wrong: <span id="ats"></span></li>
+<li><b>Player numbers</b> are averages, with the chance of reaching each mark. The TD column is the chance the player scores one himself, so passing TDs don't count for QBs. Q means the player is listed as questionable and the model assumes he plays. If he's out, his teammates' numbers are too low.</li>
+<li><b>Combo chances</b> come from simulated games, so a single leg can differ from the card by a few points. A plus sign means the model disagrees with the price. It isn't a proven edge, because the model hasn't been tested against real prop prices.</li>
+<li>Lines and injuries move. Check inactives, about 90 minutes before kickoff.</li>
+<li>These are estimates, not betting advice.</li></ul></section>
+</main>
+<script>
+{const D=/*DATA*/null;
+const N={ARI:'Cardinals',ATL:'Falcons',BAL:'Ravens',BUF:'Bills',CAR:'Panthers',CHI:'Bears',CIN:'Bengals',CLE:'Browns',DAL:'Cowboys',DEN:'Broncos',DET:'Lions',GB:'Packers',HOU:'Texans',IND:'Colts',JAX:'Jaguars',KC:'Chiefs',LA:'Rams',LAC:'Chargers',LV:'Raiders',MIA:'Dolphins',MIN:'Vikings',NE:'Patriots',NO:'Saints',NYG:'Giants',NYJ:'Jets',PHI:'Eagles',PIT:'Steelers',SEA:'Seahawks',SF:'49ers',TB:'Buccaneers',TEN:'Titans',WAS:'Commanders'};
+const $=i=>document.getElementById(i),E=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),P=x=>x==null?'–':Math.round(x*100)+'%',R=Math.round;
+const day=d=>new Date(d+'T12:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}),tm=t=>{let[h,m]=t.split(':');h=+h;return(h%12||12)+':'+m+(h<12?' AM':' PM')};
+const ln=(g,m)=>Math.abs(m)<.05?'Pick’em':(m>0?g.home:g.away)+' −'+Math.abs(m).toFixed(1).replace('.0','');
+const q=p=>E(p.name)+(p.q?' <span class="gap">Q</span>':'');
+$('ttl').textContent=`Week ${D.week} model board`;$('sub').textContent=D.note;
+const rows=(p,full)=>{let o=[];const Q=p.qb;if(Q)o.push([q(Q),R(Q.yds)+' pass',P(Q.p250)+' 250+',P(Q.atd)]);
+ p.rush.slice(0,full?2:1).forEach(a=>o.push([q(a),R(a.yds)+' rush',P(a.p50)+' 50+',P(a.atd)]));p.rec.slice(0,full?5:2).forEach(a=>o.push([q(a),R(a.yds)+' rec',P(a.p50)+' 50+',P(a.atd)]));return o};
+const tab=(g,f)=>'<table><tr><th>Player</th><th>Avg yards</th><th>Chance</th><th>TD</th></tr>'+['away','home'].map((s,i)=>rows(g.players[s],f).map((r,j)=>`<tr${i&&!j?' class="sep"':''}><td>${r[0]}</td>${r.slice(1).map(c=>`<td class="n">${c}</td>`).join('')}</tr>`).join('')).join('')+'</table>';
+const card=g=>{const hs=(g.final_total+g.final_margin)/2,as=(g.final_total-g.final_margin)/2,hf=g.home_win>=.5,w=hf?g.home_win:g.away_win,d=g.line==null?0:g.model_margin-g.line,side=d>0?g.home:g.away;
+return `<article class="card" id="${E(g.game_id)}"><div class="top"><span>${day(g.date)}, ${tm(g.time)} ET</span><span class="n">${g.line==null?'':ln(g,g.line)+' · '+g.total}</span></div>
+<div><div class="team${hf?'':' fav'}"><span>${N[g.away]}</span><span class="sc n">${R(as)}</span><span class="w n">${P(g.away_win)}</span></div><div class="team${hf?' fav':''}"><span>${N[g.home]}</span><span class="sc n">${R(hs)}</span><span class="w n">${P(g.home_win)}</span></div></div>
+<div class="bar"><i style="width:${w*100}%"></i></div>
+<div class="facts"><span>Model alone: <b class="n">${ln(g,g.model_margin)}</b>, total ${g.model_total.toFixed(1)}</span>${g.line==null?'':`<span class="${Math.abs(d)>=1.5?'gap':'mut'}">${Math.abs(d)<.5?'In line with the sportsbook':Math.abs(d).toFixed(1)+' points kinder to the '+N[side]+' than the book'}</span>`}</div>
+${tab(g)}<details><summary>More players</summary>${tab(g,1)}</details></article>`};
+const up=D.games.filter(g=>!g.done),days=[...new Set(up.map(g=>g.date))];
+$('games').innerHTML=days.map(d=>`<h2>${new Date(d+'T12:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}</h2><div class="grid">${up.filter(g=>g.date==d).map(card).join('')}</div>`).join('');
+const A=[],B=[],C=[],U=[];up.forEach(g=>['away','home'].forEach(s=>{const p=g.players[s],t=g[s],m=new Map();[...p.rush,...p.rec].forEach(a=>m.set(a.name,a.atd));m.forEach((v,k)=>A.push([k,t,v,P(v)]));p.rec.forEach(a=>B.push([a.name,t,a.yds,P(a.p70)+' for 70+']));p.rush.forEach(a=>U.push([a.name,t,a.yds,P(a.p70)+' for 70+']));if(p.qb)C.push([p.qb.name,t,p.qb.p250,P(p.qb.p250)])}));
+const G=up.filter(g=>g.line!=null).map(g=>[N[g.away]+' at '+N[g.home],'model '+ln(g,g.model_margin)+', book '+ln(g,g.line),Math.abs(g.model_margin-g.line),Math.abs(g.model_margin-g.line).toFixed(1)+' pts']);
+const L=(t,a,k)=>`<div class="card"><h3>${t}</h3><ol>${a.sort((x,y)=>y[2]-x[2]).slice(0,k||6).map(r=>`<li><span>${E(r[0])} <span class="mut">${E(r[1])}</span></span><b class="n">${r[3]}</b></li>`).join('')}</ol></div>`;
+$('hits').innerHTML=L('Most likely to score a TD',A)+L('Biggest receiving days',B)+L('Biggest rushing days',U)+L('QBs most likely to throw 250+',C)+L('Biggest gaps with the sportsbook',G,5);
+const CB=D.combos||{},gk=Object.keys(CB);if(!gk.length)$('build').hidden=true;else{
+let S={g:gk[0],legs:[],pay:''};const mem={},bits=(g,i)=>mem[g+i]||(mem[g+i]=Uint8Array.from(atob(CB[g].legs[i][2]),c=>c.charCodeAt(0))),pop=[...Array(256)].map((_,i)=>{let c=0;while(i){c+=i&1;i>>=1}return c}),
+cnt=(g,L)=>{const n=Math.ceil(CB[g].n/8);let t=0;for(let k=0;k<n;k++){let b=255;for(const i of L)b&=bits(g,i)[k];t+=pop[b]}return t/CB[g].n},pc=x=>(x*100).toFixed(1)+'%',nice=k=>k.split('_at_').map(t=>N[t]).join(' at ');
+const fill=()=>{let o='',p='';CB[S.g].legs.forEach((l,i)=>{if(l[0]!=p){o+=(p?'</optgroup>':'')+`<optgroup label="${E(l[0])}">`;p=l[0]}o+=`<option value="${i}">${E(l[1])}</option>`});$('cl').innerHTML=o+'</optgroup>'};
+const draw=()=>{const L=S.legs,g=S.g;$('cs').innerHTML=L.map((i,j)=>`<li><span>${E(CB[g].legs[i][1])}</span><span class="n"><b>${pc(cnt(g,[i]))}</b> <button type="button" data-j="${j}" aria-label="Remove ${E(CB[g].legs[i][1])}">✕</button></span></li>`).join('');
+if(!L.length){$('cr').innerHTML='<span>Add a leg to start.</span>';$('ce').textContent='';return}
+const p=cnt(g,L),m=L.reduce((a,i)=>a*cnt(g,[i]),1),v=parseFloat(S.pay);$('cr').innerHTML=p?`<div><b class="n">${pc(p)}</b><span>all of them hit</span></div><div><b class="n">${(1/p).toFixed(2)}x</b><span>fair payout</span></div><div><b class="n">${pc(m)}</b><span>if you just multiplied</span></div>`:'<span>This never happened in the simulated games.</span>';
+$('ce').textContent=p&&v>0?`At ${v}x you need ${pc(1/v)} to break even. By this model that's worth ${p*v-1>=0?'+':'−'}$${Math.abs(p*v-1).toFixed(2)} per $1.`:''};
+const start=d=>{if(d&&d.g&&CB[d.g])S={g:d.g,legs:(d.legs||[]).filter(i=>CB[d.g].legs[i]),pay:d.pay||''};else{const l=CB[S.g].legs,g=D.games.find(x=>x.away+'_at_'+x.home==S.g),w=l.findIndex(x=>x[1]==(g&&g.home_win<.5?g.away:g&&g.home)+' to win');let b=-1,bp=0;l.forEach((x,i)=>{if(/ TD$/.test(x[1])&&!/pass|\+/.test(x[1])){const c=cnt(S.g,[i]);if(c>bp){bp=c;b=i}}});S.legs=[w,b].filter(i=>i>=0)}
+$('cg').innerHTML=gk.map(k=>`<option value="${E(k)}">${E(nice(k))}</option>`).join('');$('cg').value=S.g;$('cp').value=S.pay;fill();draw()};
+$('cg').onchange=e=>{S.g=e.target.value;S.legs=[];fill();draw()};$('ca').onclick=()=>{const i=+$('cl').value;if(!S.legs.includes(i)&&S.legs.length<12)S.legs.push(i);draw()};$('cs').onclick=e=>{const b=e.target.closest('button');if(b){S.legs.splice(+b.dataset.j,1);draw()}};$('cp').oninput=e=>{S.pay=e.target.value.replace(',','.');draw()};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>S);hot?.ready?hot.ready(start):start(hot?.data)}
+const T=D.track;$('btxt').textContent=T.text;$('ats').textContent=T.ats;
+$('rec').innerHTML='<h3>Average miss on the final margin, in points (shorter is better)</h3>'+T.models.map(m=>`<div class="row${m.me?' me':''}"><span>${E(m.name)}</span><span class="t"><i style="width:${(m.mae/11)*100}%"></i></span><span class="n" style="text-align:right">${m.mae.toFixed(2)}</span></div>`).join('')+'<h3 style="margin-top:8px">Winners picked</h3>'+T.models.map(m=>`<div class="row${m.me?' me':''}"><span>${E(m.name)}</span><span class="t"><i style="width:${m.win}%"></i></span><span class="n" style="text-align:right">${m.win.toFixed(1)}%</span></div>`).join('');
+const Y=T.season;if(Y){const A=Y.all,p=Y.players_all;$('stxt').textContent=`Each ${Y.season} week replayed with only what was known that morning. The latest week covers the games played so far. The model picked ${A.win.m} of ${A.games} winners and the sportsbook picked ${A.win.spread_line}. Players it gave a 50% or better chance to score did so ${p.top[0]} of ${p.top[1]} times.`+(T.draft4&&T.draft4.season==Y.season?` The October model (draft 4), with its stats filled in automatically, picked ${T.draft4.won} of ${T.draft4.games}.`:'');
+$('stab').innerHTML='<tr><th>Week</th><th>Model</th><th>Book</th><th>Avg miss, model / book</th><th>Vs spread</th></tr>'+[...Y.weeks,{...A,week:'All'}].map(r=>`<tr${r.week=='All'?' class="sep" style="font-weight:700"':''}><td>${r.week}</td><td class="n">${r.win.m}–${r.games-r.win.m}</td><td class="n">${r.win.spread_line}–${r.games-r.win.spread_line}</td><td class="n">${r.mae.m.toFixed(1)} / ${r.mae.spread_line.toFixed(1)}</td><td class="n">${r.ats.join('–')}</td></tr>`).join('')}
+$('cal').innerHTML=T.cal.map(c=>`<div class="card"><h3>${E(c.t)}</h3><table><tr><th>Model said</th><th>Happened</th><th>Times</th></tr>${c.r.map(r=>`<tr><td class="n">${r[0]}%</td><td class="n">${r[1]}%</td><td class="n">${r[2].toLocaleString()}</td></tr>`).join('')}</table></div>`).join('')+(T.combo?`<div class="card"><h3>Two-leg combos</h3><table><tr><th>Combo</th><th>Multiplied</th><th>Simulator</th><th>Happened</th></tr>${T.combo.rows.map(r=>`<tr><td>${E(r[0])}</td><td class="n">${r[1]}%</td><td class="n">${r[2]}%</td><td class="n">${r[3]}%</td></tr>`).join('')}</table><p class="mut" style="font-size:14px">${T.combo.games} games, 2024 to 2026.</p></div>`:'');
+}
+</script></body></html>

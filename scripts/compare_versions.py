@@ -4,12 +4,11 @@
 
 The drafts were filled in by hand, one matchup at a time. Here the same inputs are filled in
 automatically from each team's stats before that week, so the only thing that differs is the code.
-Each draft is read straight from its Git tag.
+Each draft is read straight from versions/.
 """
 
 import argparse
 import json
-import subprocess
 import sys
 import types
 from concurrent.futures import ProcessPoolExecutor
@@ -31,12 +30,10 @@ RECEIVERS = [
 ]
 
 
-def load_draft(tag):
-    source = subprocess.run(
-        ["git", "show", f"{tag}:nfl_sim.py"], cwd=ROOT, capture_output=True, text=True, check=True
-    )
-    module = types.ModuleType(tag.replace("-", "_"))
-    exec(compile(source.stdout, tag, "exec"), module.__dict__)
+def load_draft(name):
+    source = (ROOT / "versions" / name / "nfl_sim.py").read_text(encoding="utf-8")
+    module = types.ModuleType(name.replace("-", "_"))
+    exec(compile(source, name, "exec"), module.__dict__)
     return module
 
 
