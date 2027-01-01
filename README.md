@@ -35,10 +35,10 @@ Every season below was predicted by a model that had only seen earlier seasons (
 <!-- live-record:start -->
 | Since 2026-12-28 | Record | Brier score | Margin error |
 |---|---|---|---|
-| This model | 1-0 | 0.0638 | 2.22 |
-| Closing line | 1-0 | 0.0617 | 0.0 |
+| This model | 2-0 | 0.0616 | 2.36 |
+| Closing line | 2-0 | 0.0469 | 1.75 |
 
-Updated 2026-12-31.
+Updated 2027-01-01.
 <!-- live-record:end -->
 
 Each morning a GitHub Actions job forecasts the coming games and adds any that start within 30 hours to [`forecasts/log.csv`](forecasts/log.csv). Rows are only ever added, and the last one before kickoff is the one that counts. The graded games are in [`forecasts/graded.csv`](forecasts/graded.csv).
